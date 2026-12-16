@@ -4,7 +4,7 @@
 #define REWIND_VERSION @"v1.3.0-stable"
 #define REWIND_API_KEY_DEFAULTS_KEY @"RewindAPIKey"
 #define REWIND_AUDIO_SERVER_DEFAULTS_KEY @"RewindAudioServerURL"
-#define REWIND_AUDIO_SERVER_URL @"https://invidious.f5.si"
+#define REWIND_AUDIO_SERVER_URL @"https://yt.chocolatemoo53.com"
 /* retained key for stored settings; web PO tokens cannot authorize native IOS requests */
 #define REWIND_POT_PROVIDER_DEFAULTS_KEY @"RewindPOTProviderURL"
 #define REWIND_LIBRARY_DEFAULTS_KEY @"RewindFavorites"

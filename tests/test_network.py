@@ -29,7 +29,10 @@ def retry_tests(directory):
     start = STREAM.index('if ((status && status != 408') + len('if (')
     predicate = STREAM[start:STREAM.index(') break;', start)]
     predicate = predicate.replace('failure.code', 'failure_code').replace('(cancelled && cancelled())', 'cancelled')
-    source = '''#include <assert.h>
+    start = API.index('enum {\n    RewindErrorVerification')
+    errors = API[start:API.index('};', start) + 2]
+    source = errors + '\n' + function('RewindCanTryAudioServer') + '''
+    #include <assert.h>
     enum { NSURLErrorTimedOut = -1001, NSURLErrorNetworkConnectionLost = -1005 };
     static int stop(int status, int failure, int failure_code, int cancelled) {
         return PREDICATE;
@@ -46,6 +49,11 @@ def retry_tests(directory):
         assert(stop(0, 1, -1202, 0));
         assert(stop(0, 1, -999, 0));
         assert(stop(0, 0, 0, 1));
+        assert(RewindCanTryAudioServer(RewindErrorVerification));
+        assert(RewindCanTryAudioServer(RewindErrorAudioDenied));
+        assert(RewindCanTryAudioServer(RewindErrorNoAudioSource));
+        assert(!RewindCanTryAudioServer(RewindErrorLogin));
+        assert(!RewindCanTryAudioServer(8));
         return 0;
     }'''.replace('PREDICATE', predicate)
     path = directory / 'retry.c'

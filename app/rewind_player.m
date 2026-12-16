@@ -58,13 +58,19 @@ static dispatch_queue_t RewindAudioSessionQueue(void) {
 
 static void RewindConfigureAudioSession(void) {
     NSError *sessionError = nil;
-    AVAudioSession *session = [AVAudioSession sharedInstance];
-    if (![session setCategory:AVAudioSessionCategoryPlayback error:&sessionError])
+    AVAudioSession *session = [NSClassFromString(@"AVAudioSession") sharedInstance];
+    NSString *category = RewindFrameworkString("AVAudioSessionCategoryPlayback");
+    if (!session || !category) {
+        RewindDebugLog(@"audio session is not available");
+        return;
+    }
+    if (![session setCategory:category error:&sessionError])
         RewindDebugLog(@"audio session category failed: %@", sessionError);
     sessionError = nil;
     /* ios 5 exposes setMode:error: but rejects MoviePlayback with OSStatus -50 */
-    if ([session respondsToSelector:@selector(setMode:error:)] &&
-        ![session setMode:AVAudioSessionModeDefault error:&sessionError])
+    NSString *mode = RewindFrameworkString("AVAudioSessionModeDefault");
+    if (mode && [session respondsToSelector:@selector(setMode:error:)] &&
+        ![session setMode:mode error:&sessionError])
         RewindDebugLog(@"audio session mode failed: %@", sessionError);
     sessionError = nil;
     if (![session setActive:YES error:&sessionError])

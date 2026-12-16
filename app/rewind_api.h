@@ -135,6 +135,9 @@ typedef enum {
 typedef void (^RewindSearchCompletion)(NSArray *tracks, NSError *error);
 void RewindDebugLog(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 
+/* the value of a string constant exported by a loaded framework, nil when the running ios does not have it */
+NSString *RewindFrameworkString(const char *symbol);
+
 /* a short, localized message for a toast or status label, in the voice the real
    youtube/youtube music apps use ("no internet connection", "something went
    wrong") rather than the internal failure text NSError carries for logging */

@@ -40,19 +40,16 @@ def fetch(url, user_agent, capacity, body=None, headers=None):
 
 
 def player(video, name):
-    title = {"IOS": "IOS", "ANDROID": "Android", "ANDROID_VR": "AndroidVR"}[name]
+    title = {"IOS": "IOS", "ANDROID": "Android"}[name]
     version = constant("Rewind" + title + "ClientVersion")
-    number = {"IOS": "5", "ANDROID": "3", "ANDROID_VR": "28"}[name]
-    prefix = {"IOS": "com.google.ios.youtube/", "ANDROID": "com.google.android.youtube/",
-              "ANDROID_VR": "com.google.android.apps.youtube.vr.oculus/"}[name]
+    number = {"IOS": "5", "ANDROID": "3"}[name]
+    prefix = {"IOS": "com.google.ios.youtube/", "ANDROID": "com.google.android.youtube/"}[name]
     ua = re.search(r'@"(' + re.escape(prefix) + r'[^"\n]+)"', SOURCE).group(1).replace("%@", version)
     client = {"clientName": name, "clientVersion": version, "hl": "en", "gl": "US", "userAgent": ua}
     if name == "IOS":
         client.update(deviceMake="Apple", deviceModel="iPhone16,2", osName="iPhone", osVersion="18.3.2.22D82")
-    elif name == "ANDROID":
-        client.update(androidSdkVersion=30, osName="Android", osVersion="11")
     else:
-        client.update(deviceMake="Oculus", deviceModel="Quest 3", androidSdkVersion=32, osName="Android", osVersion="12L")
+        client.update(androidSdkVersion=30, osName="Android", osVersion="11")
     body = json.dumps({"context": {"client": client}, "videoId": video,
                        "contentCheckOk": True, "racyCheckOk": True}).encode()
     status, _, data, _ = fetch(constant("RewindPlayerEndpoint") + "/player?key=" + constant("RewindDefaultAPIKey"),
@@ -67,9 +64,9 @@ def player(video, name):
     return root, ua
 
 
-def public_player(core, video, server):
+def public_player(core, video, server, local):
     ua = constant("RewindPublicAudioUserAgent")
-    status, _, data, _ = fetch(server.rstrip("/") + "/api/v1/videos/" + video + "?local=false",
+    status, _, data, _ = fetch(server.rstrip("/") + "/api/v1/videos/" + video + ("?local=true" if local else "?local=false"),
                                ua, 4 * 1024 * 1024, headers={"Accept": "application/json"})
     root = json.loads(data)
     if status != 200 or not isinstance(root, dict) or root.get("videoId") != video:
@@ -123,12 +120,12 @@ def hls(core, url, ua):
     raise RuntimeError("too many HLS levels")
 
 
-def check_video(core, video, full, directory, server):
-    names = (["INVIDIOUS"] if server else []) + ["IOS", "ANDROID", "ANDROID_VR"]
+def check_video(core, video, full, directory, server, local):
+    names = ["INVIDIOUS"] if server else ["ANDROID", "IOS"]
     for name in names:
         try:
-            root, ua = public_player(core, video, server) if name == "INVIDIOUS" else player(video, name)
-        except (RuntimeError, ValueError, urllib.error.URLError) as error:
+            root, ua = public_player(core, video, server, local) if name == "INVIDIOUS" else player(video, name)
+        except (RuntimeError, ValueError, urllib.error.URLError, TimeoutError) as error:
             print(video, name, "player rejected:", str(error), flush=True)
             continue
         streaming = root.get("streamingData", {})
@@ -166,7 +163,7 @@ def check_video(core, video, full, directory, server):
                     subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-i", str(plain), "-map", "0:a", "-f", "null", "-"], check=True)
                     print(video, name, "full audio decoded", flush=True)
                 return
-            except (RuntimeError, urllib.error.URLError, subprocess.CalledProcessError) as error:
+            except (RuntimeError, urllib.error.URLError, TimeoutError, subprocess.CalledProcessError) as error:
                 print(video, name, "itag", format_info["itag"], "rejected:", str(error), flush=True)
         if streaming.get("hlsManifestUrl"):
             try:
@@ -174,7 +171,7 @@ def check_video(core, video, full, directory, server):
                 print(video, name, "AAC HLS first and last segments passed", flush=True)
                 if not full:
                     return
-            except (RuntimeError, urllib.error.URLError, subprocess.CalledProcessError) as error:
+            except (RuntimeError, urllib.error.URLError, TimeoutError, subprocess.CalledProcessError) as error:
                 print(video, name, "HLS rejected:", str(error), flush=True)
     raise RuntimeError(video + " has no validated " + ("complete " if full else "") + "audio source")
 
@@ -185,6 +182,7 @@ def main():
     parser.add_argument("--full", action="store_true", help="download audio, rebuild fragmented AAC and decode it with ffmpeg")
     backend = parser.add_mutually_exclusive_group()
     backend.add_argument("--server", help="use this HTTPS Invidious origin")
+    backend.add_argument("--cdn", action="store_true", help="check the default server's direct CDN links after a proxy refusal")
     backend.add_argument("--direct", action="store_true", help="skip the public server")
     args = parser.parse_args()
     config = (ROOT / "app/rewind_config.h").read_text()
@@ -211,8 +209,8 @@ def main():
             if not re.fullmatch(r"[A-Za-z0-9_-]{11}", video):
                 parser.error("invalid video id")
             try:
-                check_video(core, video, args.full, directory, server)
-            except (RuntimeError, urllib.error.URLError, ValueError) as error:
+                check_video(core, video, args.full, directory, server, not args.cdn)
+            except (RuntimeError, urllib.error.URLError, TimeoutError, ValueError) as error:
                 print("FAIL", error, flush=True)
                 failed = True
         if failed:

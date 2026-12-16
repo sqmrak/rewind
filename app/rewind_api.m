@@ -12,6 +12,7 @@
 #import <UIKit/UIKit.h>
 #import <CommonCrypto/CommonDigest.h>
 #import <time.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <stdlib.h>
 #include <unistd.h>
@@ -79,7 +80,13 @@ static NSString * const RewindAndroidMusicClientVersion = @"7.27.52";
 NSString * const RewindDefaultAPIKey = @"AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8";
 
 /* browse answers HTTP 200 with no track list for a private, deleted or region-locked playlist, and for an anonymous one */
-enum { RewindErrorPlaylistUnavailable = 27 };
+enum {
+    RewindErrorVerification = 22,
+    RewindErrorLogin = 23,
+    RewindErrorAudioDenied = 24,
+    RewindErrorPlaylistUnavailable = 27,
+    RewindErrorNoAudioSource = 28
+};
 
 /* a page of 100 tracks is about 2 MB of json; a slow vpn link needs far more than the 8 s of a search */
 static const NSTimeInterval RewindPlaylistPageTimeout = 60.0;
@@ -123,9 +130,9 @@ NSString *RewindFriendlyError(NSError *error) {
     if ([domain isEqualToString:@"RewindStream"])
         return error.code == 7 ? RewindL(@"err_audio_denied") : RewindL(@"err_playback");
     if ([domain isEqualToString:RewindErrorDomain]) {
-        if (error.code == 24) return RewindL(@"err_audio_denied");
-        if (error.code == 22) return RewindL(@"err_youtube_verify");
-        if (error.code == 23) return RewindL(@"err_youtube_login");
+        if (error.code == RewindErrorAudioDenied) return RewindL(@"err_audio_denied");
+        if (error.code == RewindErrorVerification) return RewindL(@"err_youtube_verify");
+        if (error.code == RewindErrorLogin) return RewindL(@"err_youtube_login");
         if (error.code == RewindErrorPlaylistUnavailable) return RewindL(@"err_playlist_unavailable");
         if (error.code == 3 || error.code == 14) return RewindL(@"err_bad_response");
         return (error.code == 7 || error.code == 8) ? RewindL(@"err_unavailable") : RewindL(@"err_generic");
@@ -1922,7 +1929,7 @@ static NSData *RewindAudioRange(NSURL *url, NSString *userAgent, uint64_t start,
     if (response.statusCode != 206 ||
         !rewind_audio_content_range([RewindHTTPHeader(response, @"Content-Range") UTF8String],
                                     start, end, data.length, total)) {
-        if (error) *error = RewindError(response.statusCode == 403 ? 24 : 8,
+        if (error) *error = RewindError(response.statusCode == 403 ? RewindErrorAudioDenied : 8,
                                       [NSString stringWithFormat:@"audio range answered HTTP %ld or wrong bytes",
                                        (long)response.statusCode]);
         return nil;
@@ -2016,7 +2023,7 @@ static NSURL *RewindProbeHLS(NSURL *source, NSString *userAgent, NSError **error
             NSData *bytes = RewindHTTPFetchCancellable(request, 2 * 1024 * 1024, &response, error, ^{ return audioRequest.cancelled; });
             if (!bytes) return nil;
             if (response.statusCode != 200 || !rewind_audio_segment(bytes.bytes, bytes.length)) {
-                if (error) *error = RewindError(response.statusCode == 403 ? 24 : 8,
+                if (error) *error = RewindError(response.statusCode == 403 ? RewindErrorAudioDenied : 8,
                                               @"HLS segment did not contain playable audio");
                 return nil;
             }
@@ -2168,6 +2175,13 @@ void RewindDebugLog(NSString *format, ...) {
             fclose(file);
         }
     }
+}
+
+/* the arm64 sdk declares the audio session and the pcm settings keys in AVFAudio, which ios 10 does not have: a weak link
+   to it binds them to null there, and AVFoundation on that ios exports them itself */
+NSString *RewindFrameworkString(const char *symbol) {
+    NSString *const *value = dlsym(RTLD_DEFAULT, symbol);
+    return value ? *value : nil;
 }
 
 #pragma mark - sabr
@@ -2459,7 +2473,7 @@ static void RewindSABRWorker(RewindSABRSession *session) {
                 continue;
             }
             if (status == REWIND_SABR_AUTH_REQUIRED) {
-                RewindSABRFail(session, RewindError(22, @"youtube requires proof of origin for this stream"));
+                RewindSABRFail(session, RewindError(RewindErrorVerification, @"youtube requires proof of origin for this stream"));
                 return;
             }
             if (status == REWIND_SABR_INVALID || status == REWIND_SABR_REMOTE_ERROR || status == REWIND_SABR_NO_MEMORY) {
@@ -2681,7 +2695,7 @@ static void RewindAudioURLWithPlayerClient(NSString *videoID, NSString *apiKey,
         if (![status isEqualToString:@"OK"]) {
             BOOL login = [status isEqualToString:@"LOGIN_REQUIRED"];
             BOOL bot = login && reason.length && [reason rangeOfString:@"bot" options:NSCaseInsensitiveSearch].location != NSNotFound;
-            completion(nil, RewindError(bot ? 22 : (login ? 23 : 8), reason ?: @"player returned no playable audio"));
+            completion(nil, RewindError(bot ? RewindErrorVerification : (login ? RewindErrorLogin : 8), reason ?: @"player returned no playable audio"));
             return;
         }
         NSString *sourceClient = [NSString stringWithFormat:@"%@:%@", clientName, clientVersion];
@@ -2714,18 +2728,23 @@ static void RewindAudioURLWithPlayerClient(NSString *videoID, NSString *apiKey,
                     completion(local, local ? nil : (sabrError ?: failure));
                 });
             } else {
-                completion(nil, failure ?: RewindError(8, @"player has no accessible AAC source"));
+                completion(nil, failure ?: RewindError(RewindErrorNoAudioSource, @"player has no accessible AAC source"));
             }
         });
     });
 }
 
-/* plain playback asks android first: its progressive file is the one source that delivers a whole track
-   (sabr stops answering with media after the first minute without a po token), and it is one player request
-   and one probe. sabr follows only when android fails. downloads need plain urls, so their clients race and
-   the first to deliver cancels the rest */
-static void RewindResolveAudioClients(NSString *videoID, NSString *apiKey, BOOL stream, NSSet *excluded,
-                                      RewindAudioRequest *audioRequest, RewindAudioCompletion completion) {
+static void RewindAudioURLWithPublicServer(NSString *videoID, BOOL stream, NSSet *excluded,
+                                           RewindAudioRequest *audioRequest, RewindAudioCompletion completion);
+
+/* youtube also reports bot checks as LOGIN_REQUIRED on public tracks */
+static int RewindCanTryAudioServer(long code) {
+    return code == RewindErrorVerification || code == RewindErrorNoAudioSource || code == RewindErrorAudioDenied;
+}
+
+/* prefer a complete file, SABR can stop after the first minute */
+static void RewindResolveAudio(NSString *videoID, NSString *apiKey, BOOL stream, NSSet *excluded,
+                               RewindAudioRequest *audioRequest, RewindAudioCompletion completion) {
     if (audioRequest.cancelled) return;
     if (stream) {
         NSString *androidAgent = [[RewindPlayerContext(RewindAndroidClientName, RewindAndroidClientVersion)
@@ -2735,13 +2754,25 @@ static void RewindResolveAudioClients(NSString *videoID, NSString *apiKey, BOOL 
         RewindAudioURLWithPlayerClient(videoID, apiKey, RewindAndroidClientName, RewindAndroidClientVersion, @"3",
                                       androidAgent, stream, excluded, audioRequest,
                                       ^(NSURL *url, NSError *error) {
-            if (url || audioRequest.cancelled) {
-                completion(url, error);
+            if (audioRequest.cancelled) return;
+            if (url) {
+                completion(url, nil);
                 return;
             }
-            RewindDebugLog(@"android audio failed for %@, trying sabr: %@", videoID, error);
-            RewindAudioURLWithPlayerClient(videoID, apiKey, RewindIOSClientName, RewindIOSSABRClientVersion, @"5",
-                                          sabrAgent, stream, excluded, audioRequest, completion);
+            RewindAudioCompletion trySABR = ^(NSURL *file, NSError *failure) {
+                if (audioRequest.cancelled) return;
+                if (file) {
+                    completion(file, nil);
+                    return;
+                }
+                RewindDebugLog(@"audio failed for %@, trying sabr: %@", videoID, failure);
+                RewindAudioURLWithPlayerClient(videoID, apiKey, RewindIOSClientName, RewindIOSSABRClientVersion, @"5",
+                                              sabrAgent, YES, excluded, audioRequest, completion);
+            };
+            if ([error.domain isEqualToString:RewindErrorDomain] &&
+                RewindCanTryAudioServer(error.code))
+                RewindAudioURLWithPublicServer(videoID, YES, excluded, audioRequest, trySABR);
+            else trySABR(nil, error);
         });
         return;
     }
@@ -2782,7 +2813,8 @@ static void RewindResolveAudioClients(NSString *videoID, NSString *apiKey, BOOL 
             }
             NSError *reported = nil;
             for (id value in errors) if (!reported && value != [NSNull null]) reported = value;
-            completion(nil, reported ?: RewindError(8, @"no accessible audio source"));
+            RewindDebugLog(@"native audio sources rejected %@: %@", videoID, reported);
+            RewindAudioURLWithPublicServer(videoID, NO, excluded, audioRequest, completion);
         });
     }
 }
@@ -2819,8 +2851,8 @@ static NSDictionary *RewindInvidiousFormat(id value, NSURL *server) {
     return format;
 }
 
-static void RewindAudioURLWithPublicServer(NSString *videoID, BOOL stream, NSSet *excluded,
-                                           RewindAudioRequest *audioRequest, RewindAudioCompletion completion) {
+static void RewindTryServerAudio(NSString *videoID, BOOL stream, NSSet *excluded, BOOL local,
+                                 RewindAudioRequest *audioRequest, RewindAudioCompletion completion) {
     id stored = [[NSUserDefaults standardUserDefaults] objectForKey:REWIND_AUDIO_SERVER_DEFAULTS_KEY];
     NSString *base = stored ? RewindString(stored) : REWIND_AUDIO_SERVER_URL;
     if (!base.length || base.length > 2048) {
@@ -2835,8 +2867,9 @@ static void RewindAudioURLWithPublicServer(NSString *videoID, BOOL stream, NSSet
         completion(nil, RewindError(8, @"audio server or video id is invalid"));
         return;
     }
-    NSString *sourceClient = [@"Invidious:" stringByAppendingString:server.absoluteString];
-    NSString *path = [NSString stringWithFormat:@"/api/v1/videos/%@?local=false", videoID];
+    NSString *sourceClient = [(local ? @"InvidiousProxy:" : @"Invidious:") stringByAppendingString:server.absoluteString];
+    /* direct CDN links issued to the server can reject the device's byte ranges */
+    NSString *path = [NSString stringWithFormat:@"/api/v1/videos/%@?local=%@", videoID, local ? @"true" : @"false"];
     NSURL *url = [NSURL URLWithString:path relativeToURL:server];
     NSString *userAgent = RewindPublicAudioUserAgent;
     NSMutableURLRequest *request = [NSMutableURLRequest requestWithURL:url
@@ -2871,18 +2904,14 @@ static void RewindAudioURLWithPublicServer(NSString *videoID, BOOL stream, NSSet
     });
 }
 
-static void RewindResolveAudio(NSString *videoID, NSString *apiKey, BOOL stream, NSSet *excluded,
-                               RewindAudioRequest *audioRequest, RewindAudioCompletion completion) {
-    /* public Googlevideo links return 403 on the device even when the server API returns JSON */
-    RewindResolveAudioClients(videoID, apiKey, stream, excluded, audioRequest, ^(NSURL *url, NSError *error) {
+static void RewindAudioURLWithPublicServer(NSString *videoID, BOOL stream, NSSet *excluded,
+                                           RewindAudioRequest *audioRequest, RewindAudioCompletion completion) {
+    RewindTryServerAudio(videoID, stream, excluded, YES, audioRequest, ^(NSURL *url, NSError *error) {
         if (audioRequest.cancelled) return;
-        if (url) completion(url, nil);
-        else {
-            RewindDebugLog(@"native audio sources rejected %@: %@", videoID, error);
-            /* the public server's googlevideo links are refused on the device, so it only backs downloads */
-            if (stream) completion(nil, error);
-            else RewindAudioURLWithPublicServer(videoID, stream, excluded, audioRequest, completion);
-        }
+        /* the proxy can return 403 for the tail while the CDN serves both ranges */
+        if (!url && [error.domain isEqualToString:RewindErrorDomain] && error.code == RewindErrorAudioDenied)
+            RewindTryServerAudio(videoID, stream, excluded, NO, audioRequest, completion);
+        else completion(url, error);
     });
 }
 
