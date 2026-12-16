@@ -1,0 +1,111 @@
+default = ["deb"]
+
+[vars]
+TC = "${REWIND_TC:-${MEOW_TC}}"
+SDK_V7 = "${REWIND_SDK_V7}"
+SDK_V64 = "${REWIND_SDK_V64:-${MEOW_SDK_ARM64}}"
+
+[slice.armv7]
+cc = "${TC}/clang"
+ar = "${TC}/llvm-ar"
+flags = ["-target", "arm-apple-darwin11", "-B", "${TC}", "-arch", "armv7", "-miphoneos-version-min=5.0", "-isysroot", "${SDK_V7}"]
+
+[slice.arm64]
+cc = "${TC}/clang"
+ar = "${TC}/llvm-ar"
+flags = ["-target", "arm64-apple-darwin", "-B", "${TC}", "-arch", "arm64", "-miphoneos-version-min=7.0", "-isysroot", "${SDK_V64}"]
+
+[target.webp]
+slices = ["armv7", "arm64"]
+link = "none"
+cflags = ["-std=c99", "-O2", "-w", "-Ithird_party/libwebp"]
+[[target.webp.src]]
+files = ["third_party/libwebp/src/dec/*.c", "third_party/libwebp/src/dsp/*.c", "third_party/libwebp/src/utils/*.c"]
+
+[target.app]
+slices = ["armv7", "arm64"]
+objects_from = ["webp"]
+output = "build/${slice}/Rewind"
+cflags = ["-fno-objc-arc", "-fblocks", "-Wall", "-Wextra", "-O2", "-Icore", "-Iapp", "-Ithird_party/libwebp"]
+ldflags = ["-framework", "UIKit", "-framework", "Foundation", "-framework", "CFNetwork", "-weak_framework", "AVFoundation", "-framework", "CoreGraphics", "-framework", "CoreText", "-framework", "QuartzCore", "-framework", "CoreMedia", "-framework", "ImageIO", "-framework", "MediaPlayer"]
+[[target.app.src]]
+files = ["core/*.c", "app/*.m"]
+
+[fat.app-ipa]
+from = "app"
+output = "build/fat/Rewind-ipa"
+sign = true
+
+[fat.app-deb]
+from = "app"
+output = "build/fat/Rewind"
+entitlements = "app/entitlements.plist"
+
+[step.stage]
+run = [["bash", "scripts/stage_bundle.sh"]]
+inputs = ["app/icons/*", "app/fonts/*", "art/LICENSE-MaterialSymbols.txt", "third_party/libwebp/COPYING", "scripts/stage_bundle.sh", "${REWIND_EMOJI_PACK:-}"]
+stamp = "build/stamps/stage"
+env = { REWIND_EMOJI_PACK = "${REWIND_EMOJI_PACK:-}" }
+
+[step.app-bundle]
+run = [["bash", "scripts/stage_app.sh"]]
+inputs = ["scripts/stage_app.sh", "Info.plist", "build/fat/Rewind", "build/stamps/stage"]
+outputs = ["build/Rewind.app/Rewind"]
+needs = ["stage", "app-deb"]
+
+[verify.check-ipa]
+file = "build/fat/Rewind-ipa"
+slices = ["armv7", "arm64"]
+min_ios = "5.0"
+signed = true
+allow_dylibs = ["/usr/lib/", "/System/Library/Frameworks/"]
+needs = ["app-ipa"]
+
+[verify.check-deb]
+file = "build/fat/Rewind"
+slices = ["armv7", "arm64"]
+min_ios = "5.0"
+signed = true
+allow_dylibs = ["/usr/lib/", "/System/Library/Frameworks/"]
+needs = ["app-deb"]
+
+[step.check-ipa-entitlements]
+run = [["bash", "scripts/check_ipa_entitlements.sh", "${MEOW_LDID}", "build/fat/Rewind-ipa"]]
+inputs = ["scripts/check_ipa_entitlements.sh", "build/fat/Rewind-ipa"]
+stamp = "build/stamps/ipa-entitlements"
+needs = ["app-ipa"]
+
+[ipa.ipa]
+output = "build/Rewind-v${field:package/DEBIAN/control:Version}.ipa"
+prefix = "Payload/Rewind.app"
+needs = ["stage", "check-ipa", "check-ipa-entitlements"]
+[[ipa.ipa.file]]
+from = "build/fat/Rewind-ipa"
+to = "Rewind"
+mode = "755"
+[[ipa.ipa.file]]
+from = "Info.plist"
+to = "Info.plist"
+[[ipa.ipa.tree]]
+from = "build/stage/Rewind.app"
+to = ""
+
+[deb.deb]
+output = "build/Rewind-v${field:package/DEBIAN/control:Version}.deb"
+control = "package/DEBIAN/control"
+scripts = { postinst = "package/DEBIAN/postinst", postrm = "package/DEBIAN/postrm" }
+prefix = "var/jb"
+needs = ["stage", "check-deb"]
+require = ["var/jb/Applications/Rewind.app/Rewind", "var/jb/Applications/Rewind.app/Info.plist"]
+require_exec = ["var/jb/Applications/Rewind.app/Rewind", "DEBIAN/postinst", "DEBIAN/postrm"]
+forbid_setuid = true
+[[deb.deb.file]]
+from = "build/fat/Rewind"
+to = "Applications/Rewind.app/Rewind"
+mode = "755"
+[[deb.deb.file]]
+from = "Info.plist"
+to = "Applications/Rewind.app/Info.plist"
+[[deb.deb.tree]]
+from = "build/stage/Rewind.app"
+to = "Applications/Rewind.app"
