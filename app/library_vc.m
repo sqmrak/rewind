@@ -1,3 +1,4 @@
+#import "rewind_navigation.h"
 #import "library_vc.h"
 
 /* ios 5 sdk uses UIKit names for these text enums */
@@ -308,6 +309,7 @@ static NSString *RewindLibraryThumbnailURL(RewindTrack *track) {
     [_player release];
     [_api release];
     [_tracks release];
+    [_downloadedPlaylists release];
     [_likedTracks release];
     [_likesFailure release];
     [_table release];
@@ -513,6 +515,25 @@ static NSString *RewindLibraryThumbnailURL(RewindTrack *track) {
     [_tracks removeAllObjects];
     if (_mode == RewindLibraryModeDownloads) {
         [_tracks addObjectsFromArray:RewindDownloadedTracks() ?: [NSArray array]];
+        NSMutableSet *available = [NSMutableSet set];
+        for (RewindTrack *track in _tracks) [available addObject:track.videoID];
+        NSMutableSet *grouped = [NSMutableSet set];
+        NSMutableArray *playlists = [NSMutableArray array];
+        for (NSDictionary *entry in RewindDownloadedPlaylists()) {
+            NSMutableArray *ids = [NSMutableArray array];
+            for (id identifier in [entry objectForKey:@"tracks"]) {
+                if (![identifier isKindOfClass:[NSString class]] || ![available containsObject:identifier]) continue;
+                [ids addObject:identifier];
+                [grouped addObject:identifier];
+            }
+            NSMutableDictionary *playlist = [NSMutableDictionary dictionaryWithDictionary:entry];
+            [playlist setObject:ids forKey:@"tracks"];
+            [playlists addObject:playlist];
+        }
+        [_downloadedPlaylists release];
+        _downloadedPlaylists = [playlists copy];
+        for (NSInteger i = (NSInteger)_tracks.count - 1; i >= 0; --i)
+            if ([grouped containsObject:[[_tracks objectAtIndex:(NSUInteger)i] videoID]]) [_tracks removeObjectAtIndex:(NSUInteger)i];
     } else if (_mode == RewindLibraryModeRecent) {
         [_tracks addObjectsFromArray:RewindRecentTracks()];
     } else if (_mode == RewindLibraryModeFavorites) {
@@ -531,10 +552,10 @@ static NSString *RewindLibraryThumbnailURL(RewindTrack *track) {
             if (!duplicate) [_tracks addObject:local];
         }
     }
-    BOOL empty = _tracks.count == 0;
-    _listHeader.hidden = empty;
+    BOOL empty = _tracks.count == 0 && _downloadedPlaylists.count == 0;
+    _listHeader.hidden = empty || (_mode == RewindLibraryModeDownloads && !_tracks.count);
     _listHeader.frame = CGRectMake(0, 0, _table.bounds.size.width,
-                                   empty ? 0.0f : RW(72.0f));
+                                   _listHeader.hidden ? 0.0f : RW(72.0f));
     _table.tableHeaderView = _listHeader;
     _countLabel.text = [NSString stringWithFormat:RewindL(@"tracks_count"), (unsigned long)_tracks.count];
     BOOL likesMode = _mode == RewindLibraryModeAll || _mode == RewindLibraryModeLiked;
@@ -571,7 +592,7 @@ static NSString *RewindLibraryThumbnailURL(RewindTrack *track) {
 - (void)donePressed {
     if (self.navigationController.viewControllers.count > 1)
         [self.navigationController popViewControllerAnimated:YES];
-    else [self dismissViewControllerAnimated:YES completion:nil];
+    else RewindDismissScreen(self);
 }
 
 - (void)playlistsPressed {
@@ -588,22 +609,36 @@ static NSString *RewindLibraryThumbnailURL(RewindTrack *track) {
 
 - (NSInteger)tableView:(UITableView *)tableView numberOfRowsInSection:(NSInteger)section {
     (void)tableView; (void)section;
-    return (NSInteger)_tracks.count;
+    return (NSInteger)(_tracks.count + (_mode == RewindLibraryModeDownloads ? _downloadedPlaylists.count : 0));
 }
 
 - (UITableViewCell *)tableView:(UITableView *)tableView
          cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSUInteger playlistCount = _mode == RewindLibraryModeDownloads ? _downloadedPlaylists.count : 0;
+    if ((NSUInteger)indexPath.row < playlistCount) {
+        static NSString *playlistCellID = @"RewindOfflinePlaylistCell";
+        UITableViewCell *playlistCell = [tableView dequeueReusableCellWithIdentifier:playlistCellID];
+        if (!playlistCell) playlistCell = [[[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:playlistCellID] autorelease];
+        NSDictionary *playlist = [_downloadedPlaylists objectAtIndex:(NSUInteger)indexPath.row];
+        playlistCell.backgroundColor = [UIColor clearColor];
+        playlistCell.textLabel.textColor = RewindColorText();
+        playlistCell.detailTextLabel.textColor = RewindColorTextSecondary();
+        playlistCell.textLabel.text = [playlist objectForKey:@"name"];
+        playlistCell.detailTextLabel.text = [NSString stringWithFormat:RewindL(@"tracks_count"), (unsigned long)[[playlist objectForKey:@"tracks"] count]];
+        playlistCell.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        return playlistCell;
+    }
     static NSString *cellID = @"RewindLibraryCell";
     RewindLibraryCell *cell = (RewindLibraryCell *)[tableView dequeueReusableCellWithIdentifier:cellID];
     if (!cell)
         cell = [[[RewindLibraryCell alloc] initWithStyle:UITableViewCellStyleDefault
                                       reuseIdentifier:cellID] autorelease];
-    RewindTrack *track = [_tracks objectAtIndex:(NSUInteger)indexPath.row];
+    RewindTrack *track = [_tracks objectAtIndex:(NSUInteger)indexPath.row - playlistCount];
     [cell setArtistDelegate:self];
     [cell configureWithTrack:track];
     UIButton *more = [UIButton buttonWithType:UIButtonTypeCustom];
     more.frame = CGRectMake(0, 0, RW(48.0f), RW(48.0f));
-    more.tag = indexPath.row;
+    more.tag = indexPath.row - (NSInteger)playlistCount;
     [more setImage:RewindIcon(@"more", RW(23.0f), RewindColorText()) forState:UIControlStateNormal];
     [more addTarget:self action:@selector(trackMorePressed:) forControlEvents:UIControlEventTouchUpInside];
     cell.accessoryView = more;
@@ -663,6 +698,13 @@ static NSString *RewindLibraryThumbnailURL(RewindTrack *track) {
     RewindAPI *api;
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     row = (NSUInteger)indexPath.row;
+    NSUInteger playlistCount = _mode == RewindLibraryModeDownloads ? _downloadedPlaylists.count : 0;
+    if (row < playlistCount) {
+        RewindPlaylistVC *playlist = [[[RewindPlaylistVC alloc] initWithDownloadedPlaylist:[_downloadedPlaylists objectAtIndex:row] player:_player api:_api] autorelease];
+        [self.navigationController pushViewController:playlist animated:YES];
+        return;
+    }
+    row -= playlistCount;
     if (row >= _tracks.count || !_player || !_api) return;
     track = [[_tracks objectAtIndex:row] retain];
     api = [_api retain];
@@ -709,7 +751,7 @@ static NSString *RewindLibraryThumbnailURL(RewindTrack *track) {
     /* always reached by a push from the library tab, never presented */
     if (self.navigationController.viewControllers.count > 1)
         [self.navigationController popViewControllerAnimated:YES];
-    else [self dismissViewControllerAnimated:YES completion:nil];
+    else RewindDismissScreen(self);
 }
 
 - (BOOL)tableView:(UITableView *)tableView canEditRowAtIndexPath:(NSIndexPath *)indexPath {

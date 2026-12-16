@@ -37,7 +37,12 @@ CGFloat RewindPopupScale(void);
    smaller then, and the image view stretches it) */
 UIImageView *RewindSnapshotOfView(UIView *view);
 
-/* a screen swap: leaving is the picture of what was on the screen, laid over entering in the host, which is already in its final state. The picture slips away against the side the
-   new screen comes from and fades, and the new screen slips in and fades up, on the curves of rewind_motion; direction is 1 when the new screen is to the right of the old one,
-   -1 when it is to the left. The picture is taken out of the host when it is done, and nothing is done when motion is reduced */
+/* how far a screen travels as it comes in or goes away, as fractions of the width, and how much the screen underneath dims */
+#define REWIND_SCREEN_TRAVEL 0.18f
+#define REWIND_SCREEN_BACKSTEP 0.08f
+#define REWIND_SCREEN_DIMMED 0.6f
+
+/* a screen swap: leaving is the picture of what was on screen, entering is the live screen. direction > 0 is forward:
+   entering slides in from the right and fades in over leaving, which steps back and dims. direction <= 0 is back:
+   leaving slides off to the right and fades while entering returns from its step back. the picture is taken out when done */
 void RewindSwapViews(UIView *leaving, UIView *entering, int direction);

@@ -33,7 +33,13 @@ typedef enum rewind_motion_curve {
        the way and settles back, which is the bounce of expressive controls */
     REWIND_MOTION_EXPRESSIVE_SPATIAL,
     REWIND_MOTION_EXPRESSIVE_SPATIAL_FAST,
-    REWIND_MOTION_EXPRESSIVE_SPATIAL_SLOW
+    REWIND_MOTION_EXPRESSIVE_SPATIAL_SLOW,
+    /* a screen that comes in over the one below: decelerate, 240 ms */
+    REWIND_MOTION_SCREEN_IN,
+    /* a screen that goes away to the side: accelerate, 200 ms */
+    REWIND_MOTION_SCREEN_OUT,
+    /* the screen underneath, pushed back and returning: accelerate then decelerate, 240 ms */
+    REWIND_MOTION_SCREEN_UNDER
 } rewind_motion_curve;
 
 double rewind_motion_duration(rewind_motion_curve curve);

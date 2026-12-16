@@ -6,7 +6,7 @@
 @class RewindAPI;
 @class RewindPlayer;
 
-@interface RewindAccountPanelVC : UIViewController <UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate> {
+@interface RewindAccountPanelVC : UIViewController <UITableViewDataSource, UITableViewDelegate> {
     RewindAPI *_api;
     RewindPlayer *_player;
     UITableView *_table;

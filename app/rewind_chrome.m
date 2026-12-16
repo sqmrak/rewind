@@ -865,7 +865,10 @@ static UIImage *RewindChromeSwitchFrame(void) {
     _barHidden = [self barHiddenFor:next upTo:next.topViewController];
     [self layoutContent];
     [self.view insertSubview:next.view belowSubview:_accessory ? _accessory : _bar];
-    if (leaving) [self.view insertSubview:leaving aboveSubview:next.view];
+    if (leaving) {
+        if (direction > 0) [self.view insertSubview:leaving belowSubview:next.view];
+        else [self.view insertSubview:leaving aboveSubview:next.view];
+    }
     [next didMoveToParentViewController:self];
     [(RewindChromeTabBar *)_bar setSelected:index];
     RewindSwapViews(leaving, next.view, direction);

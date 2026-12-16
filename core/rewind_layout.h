@@ -16,4 +16,18 @@ double rewind_player_controls_width(double small, double previous, double play, 
 int rewind_player_controls(double width, double small, double previous, double play,
                            double gap, double positions[5]);
 
+typedef struct {
+    double x;
+    double width;
+} rewind_player_horizontal_t;
+
+typedef struct {
+    double actions_y;
+    double scroll_height;
+} rewind_lyrics_viewport_t;
+
+rewind_player_horizontal_t rewind_player_horizontal(double width, double left, double right, double max_width);
+rewind_lyrics_viewport_t rewind_lyrics_viewport(double height, double content_top, double actions_height,
+                                                double bottom, double margin, double gap);
+
 #endif

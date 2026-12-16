@@ -1,3 +1,5 @@
+#import "rewind_navigation.h"
+#import "rewind_ui.h"
 #import <UIKit/UIKit.h>
 #import <CoreFoundation/CoreFoundation.h>
 #import <dlfcn.h>
@@ -56,7 +58,7 @@ static UIViewController *RewindMakeRootController(void) {
     if (RewindCurrentTheme() == RewindThemeSkeuomorphic) return RewindNativeRootController(RewindAppPlayer, RewindAppAPI);
     MainVC *main = [[[MainVC alloc] init] autorelease];
     [main adoptPlayer:RewindAppPlayer];
-    return [[[UINavigationController alloc] initWithRootViewController:main] autorelease];
+    return [[[RewindNavigationController alloc] initWithRootViewController:main] autorelease];
 }
 
 @interface AppDelegate : UIResponder <UIApplicationDelegate> {
@@ -196,8 +198,8 @@ void RewindReloadInterface(NSString *messageKey, void (^change)(void)) {
         }
     }
     shade.backgroundColor = [UIColor colorWithWhite:0.0f alpha:0.0f];
-    UIActivityIndicatorView *spinner = [[[UIActivityIndicatorView alloc]
-        initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge] autorelease];
+    RewindSpinner *spinner = [[[RewindSpinner alloc]
+        initWithActivityIndicatorStyle:RewindSpinnerWhiteLarge] autorelease];
     spinner.center = CGPointMake(shade.bounds.size.width * 0.5f, shade.bounds.size.height * 0.5f - 18.0f);
     spinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
         UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin;
@@ -358,6 +360,9 @@ static void RewindLogSignal(int signalNumber, siginfo_t *info, void *context) {
 
 static void RewindInstallCrashLog(void) {
     NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Rewind/debug.log"];
+    /* the handler cannot create the folder, so a crash before the first log line left no file */
+    [[NSFileManager defaultManager] createDirectoryAtPath:[path stringByDeletingLastPathComponent]
+                              withIntermediateDirectories:YES attributes:nil error:NULL];
     strlcpy(RewindCrashLogPath, [path fileSystemRepresentation], sizeof(RewindCrashLogPath));
     struct sigaction action;
     memset(&action, 0, sizeof(action));

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REWIND_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-REWIND_UI_TC="${REWIND_TC:-${THEOS:?set THEOS or REWIND_TC}/toolchain/linux/iphone/bin}"
+REWIND_UI_TC="${REWIND_TC:?set REWIND_TC to the toolchain bin directory}"
 REWIND_UI_SDK="${REWIND_SDK_V7:?set REWIND_SDK_V7 to the armv7 sdk}"
 REWIND_UI_OUT="${REWIND_UI_PROBE_OUT:-${REWIND_ROOT}/build/ui-probe}"
 [[ -x "${REWIND_UI_TC}/clang" && -d "${REWIND_UI_SDK}/System/Library/Frameworks/UIKit.framework" ]] || {
@@ -19,13 +19,25 @@ REWIND_UI_SOURCES=()
 for REWIND_UI_SOURCE in app/*.m; do
     [[ "${REWIND_UI_SOURCE}" == app/app_main.m ]] || REWIND_UI_SOURCES+=("${REWIND_UI_SOURCE}")
 done
+REWIND_UI_WEBP_OBJECTS=()
+for REWIND_UI_WEBP_SOURCE in third_party/libwebp/src/{dec,dsp,utils}/*.c; do
+    REWIND_UI_WEBP_OBJECT="${REWIND_UI_STAGE}/$(basename "${REWIND_UI_WEBP_SOURCE}" .c).o"
+    "${REWIND_UI_TC}/clang" -target arm-apple-darwin11 -B "${REWIND_UI_TC}" \
+        -arch armv7 -miphoneos-version-min=5.0 -isysroot "${REWIND_UI_SDK}" \
+        -std=c99 -O2 -w -Ithird_party/libwebp -c "${REWIND_UI_WEBP_SOURCE}" -o "${REWIND_UI_WEBP_OBJECT}"
+    REWIND_UI_WEBP_OBJECTS+=("${REWIND_UI_WEBP_OBJECT}")
+done
 "${REWIND_UI_TC}/clang" -target arm-apple-darwin11 -B "${REWIND_UI_TC}" \
     -arch armv7 -miphoneos-version-min=5.0 -isysroot "${REWIND_UI_SDK}" \
-    -fno-objc-arc -fblocks -O2 -Wall -Wextra -Iapp -Icore \
-    tests/device_ui_probe.m "${REWIND_UI_SOURCES[@]}" core/*.c \
+    -fno-objc-arc -fblocks -O2 -Wall -Wextra -Iapp -Icore -Ithird_party/libwebp \
+    -Dmain=RewindApplicationMain -c app/app_main.m -o "${REWIND_UI_STAGE}/app_main.o"
+"${REWIND_UI_TC}/clang" -target arm-apple-darwin11 -B "${REWIND_UI_TC}" \
+    -arch armv7 -miphoneos-version-min=5.0 -isysroot "${REWIND_UI_SDK}" \
+    -fno-objc-arc -fblocks -O2 -Wall -Wextra -Iapp -Icore -Ithird_party/libwebp \
+    "${REWIND_UI_STAGE}/app_main.o" "${REWIND_UI_WEBP_OBJECTS[@]}" tests/device_ui_probe.m "${REWIND_UI_SOURCES[@]}" core/*.c \
     -framework Foundation -framework UIKit -framework CFNetwork \
     -weak_framework AVFoundation -framework CoreMedia -framework MediaPlayer \
-    -framework ImageIO -framework CoreGraphics -framework QuartzCore \
+    -framework ImageIO -framework CoreGraphics -framework CoreText -framework QuartzCore \
     -o "${REWIND_UI_APP}/RewindUIProbe"
 "${REWIND_UI_TC}/clang" -target arm-apple-darwin11 -B "${REWIND_UI_TC}" \
     -arch armv7 -miphoneos-version-min=5.0 -isysroot "${REWIND_UI_SDK}" \

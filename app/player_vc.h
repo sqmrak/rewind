@@ -2,6 +2,7 @@
 #define REWIND_PLAYER_VC_H
 
 #import <UIKit/UIKit.h>
+@class RewindSpinner;
 #import <QuartzCore/QuartzCore.h>
 
 @class RewindPlayer;
@@ -34,7 +35,7 @@ typedef enum {
 @class RewindSeekBar;
 @class RewindMarqueeLabel;
 
-@interface RewindPlayerVC : UIViewController <UIAlertViewDelegate, UIActionSheetDelegate> {
+@interface RewindPlayerVC : UIViewController  {
     RewindPlayer *_player;
     RewindAPI *_api;
     CAGradientLayer *_background;
@@ -55,7 +56,7 @@ typedef enum {
     RewindIconButton *_shuffleButton;
     RewindIconButton *_previousButton;
     RewindIconButton *_playButton;
-    UIActivityIndicatorView *_playSpinner;
+    RewindSpinner *_playSpinner;
     RewindIconButton *_nextButton;
     RewindIconButton *_repeatButton;
     UIView *_tabBar;
@@ -64,7 +65,7 @@ typedef enum {
     CAGradientLayer *_panelBackground;
     UILabel *_panelTitle;
     RewindIconButton *_panelPlay;
-    UIActivityIndicatorView *_panelPlaySpinner;
+    RewindSpinner *_panelPlaySpinner;
     UIScrollView *_panelScroll;
     RewindArtworkView *_panelArt;
     UILabel *_panelArtist;
@@ -93,6 +94,8 @@ typedef enum {
 - (id)initWithPlayer:(RewindPlayer *)player api:(RewindAPI *)api;
 
 @end
+
+void RewindShowPlaybackOptions(UIView *host, RewindPlayer *player, BOOL sleep);
 
 void RewindPushAlbum(UIViewController *source,
                    RewindTrack *track,

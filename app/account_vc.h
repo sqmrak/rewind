@@ -2,12 +2,13 @@
 #define REWIND_ACCOUNT_VC_H
 
 #import <UIKit/UIKit.h>
+@class RewindSpinner;
 #import <QuartzCore/QuartzCore.h>
 
 @class RewindDeviceCode;
 
 /* google device sign in: a qr code for the page, the code to type, and polling until approval */
-@interface RewindAccountLoginVC : UIViewController <UIAlertViewDelegate> {
+@interface RewindAccountLoginVC : UIViewController  {
     UIScrollView *_scroll;
     UIView *_card;
     UIImageView *_qr;
@@ -17,7 +18,7 @@
     UIButton *_copyButton;
     UIButton *_openButton;
     UIButton *_retryButton;
-    UIActivityIndicatorView *_spinner;
+    RewindSpinner *_spinner;
     CAGradientLayer *_backgroundGradient;
     RewindDeviceCode *_deviceCode;
     NSTimer *_pollTimer;

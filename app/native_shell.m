@@ -1,3 +1,4 @@
+#import "rewind_alert.h"
 #import "native_shell.h"
 
 #import <QuartzCore/QuartzCore.h>
@@ -141,7 +142,7 @@ static RewindNativeContext *RewindNativeContextMake(RewindPlayer *player, Rewind
     return context;
 }
 
-@interface RewindNativePlayerVC : UIViewController <RewindVinylScratchDelegate, UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate, UIActionSheetDelegate> {
+@interface RewindNativePlayerVC : UIViewController <RewindVinylScratchDelegate, UITableViewDataSource, UITableViewDelegate> {
     RewindNativeContext *_context;
     UILabel *_artistLabel, *_titleLabel, *_albumLabel, *_countLabel;
     UILabel *_elapsedLabel, *_remainingLabel;
@@ -149,7 +150,7 @@ static RewindNativeContext *RewindNativeContextMake(RewindPlayer *player, Rewind
     UIButton *_repeatButton, *_shuffleButton, *_previousButton, *_playButton, *_nextButton;
     RewindVinylView *_vinyl;
     UIView *_panel;
-    UIActivityIndicatorView *_playSpinner;
+    RewindSpinner *_playSpinner;
     UIButton *_likeButton, *_dislikeButton;
     RewindTrack *_menuTrack;
     UIView *_lyricsPanel;
@@ -158,7 +159,7 @@ static RewindNativeContext *RewindNativeContextMake(RewindPlayer *player, Rewind
     UILabel *_lyricsHeading;
     UITableView *_lyricsTable;
     UILabel *_lyricsStatus;
-    UIActivityIndicatorView *_lyricsSpinner;
+    RewindSpinner *_lyricsSpinner;
     RewindLyrics *_lyrics;
     NSError *_lyricsError;
     NSString *_lyricsVideoID;
@@ -192,7 +193,7 @@ static void RewindNativePushPlayer(UINavigationController *navigation, RewindNat
     NSArray *_shelves;
     NSArray *_results;
     UISearchBar *_searchBar;
-    UIActivityIndicatorView *_spinner;
+    RewindSpinner *_spinner;
     UILabel *_status;
     NSUInteger _request;
     BOOL _loaded;
@@ -527,7 +528,7 @@ static UIImage *RewindNativeKeyImage(BOOL pressed) {
         tap.cancelsTouchesInView = NO;
         [self.tableView addGestureRecognizer:tap];
     }
-    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
+    _spinner = [[RewindSpinner alloc] initWithActivityIndicatorStyle:RewindSpinnerWhite];
     [self.view addSubview:_spinner];
 }
 
@@ -1071,7 +1072,7 @@ static NSString *RewindNativeClock(NSTimeInterval seconds) {
     _lyricsStatus = [[self labelWithSize:15.0f bold:NO color:gray align:NSTextAlignmentCenter] retain];
     _lyricsStatus.numberOfLines = 0;
     [_lyricsPanel addSubview:_lyricsStatus];
-    _lyricsSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
+    _lyricsSpinner = [[RewindSpinner alloc] initWithActivityIndicatorStyle:RewindSpinnerWhite];
     _lyricsSpinner.hidesWhenStopped = YES;
     [_lyricsPanel addSubview:_lyricsSpinner];
     _lyricsHeader = [[UIView alloc] initWithFrame:CGRectZero];
@@ -1117,7 +1118,7 @@ static NSString *RewindNativeClock(NSTimeInterval seconds) {
     /* repeat and shuffle were made before the slab, which would cover them */
     [self.view bringSubviewToFront:_repeatButton];
     [self.view bringSubviewToFront:_shuffleButton];
-    _playSpinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+    _playSpinner = [[RewindSpinner alloc] initWithActivityIndicatorStyle:RewindSpinnerWhiteLarge];
     _playSpinner.hidesWhenStopped = YES;
     _playSpinner.userInteractionEnabled = NO;
     [self.view addSubview:_playSpinner];
@@ -1540,62 +1541,35 @@ static NSString *RewindNativeClock(NSTimeInterval seconds) {
 
 - (void)pickedPlaylist:(NSString *)title {
     if (!title) {
-        UIAlertView *create = [[[UIAlertView alloc] initWithTitle:RewindL(@"new_playlist")
+        RewindAlert *create = [[[RewindAlert alloc] initWithTitle:RewindL(@"new_playlist")
                                                            message:nil delegate:self
                                                  cancelButtonTitle:RewindL(@"cancel")
                                                  otherButtonTitles:RewindL(@"create"), nil] autorelease];
-        create.alertViewStyle = UIAlertViewStylePlainTextInput;
+        create.alertViewStyle = RewindAlertStylePlainTextInput;
         create.tag = 9302;
         [create show];
         return;
     }
+    NSString *playlistName = RewindPlaylistPickerDisplayName(title);
     RewindAddTrackToPickedPlaylist(_menuTrack, title, ^(NSError *error) {
-        RewindShowToast(self.view, error ? RewindFriendlyError(error) : RewindL(@"added_to_playlist"), 24.0f);
+        RewindShowToast(self.view, error ? RewindFriendlyError(error) : RewindPlaylistAddedMessage(playlistName), 24.0f);
     });
 }
 
-- (void)alertView:(UIAlertView *)alert clickedButtonAtIndex:(NSInteger)index {
+- (void)alertView:(RewindAlert *)alert clickedButtonAtIndex:(NSInteger)index {
     if (index == alert.cancelButtonIndex) return;
     if (alert.tag == 9302) {
         NSString *name = [[[alert textFieldAtIndex:0] text]
                           stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         if (!name.length) return;
         RewindCreatePlaylistWithTrack(name, _menuTrack, ^(NSError *error) {
-            RewindShowToast(self.view, error ? error.localizedDescription : RewindL(@"added_to_playlist"), 24.0f);
+            RewindShowToast(self.view, error ? error.localizedDescription : RewindPlaylistAddedMessage(name), 24.0f);
         });
     }
 }
 
-- (void)showSpeedPicker {
-    UIActionSheet *sheet = [[[UIActionSheet alloc] initWithTitle:RewindL(@"menu_speed") delegate:self
-                                               cancelButtonTitle:RewindL(@"cancel") destructiveButtonTitle:nil
-                                               otherButtonTitles:@"1x", @"1.25x", @"1.5x", @"2x", nil] autorelease];
-    sheet.tag = 9401;
-    [sheet showInView:self.view.window ?: self.view];
-}
-
-- (void)showSleepPicker {
-    UIActionSheet *sheet = [[[UIActionSheet alloc] initWithTitle:RewindL(@"menu_sleep") delegate:self
-                                               cancelButtonTitle:RewindL(@"cancel") destructiveButtonTitle:nil
-                                               otherButtonTitles:RewindL(@"menu_off"), RewindL(@"menu_15"),
-                                                                 RewindL(@"menu_30"), RewindL(@"menu_60"), nil] autorelease];
-    sheet.tag = 9402;
-    [sheet showInView:self.view.window ?: self.view];
-}
-
-- (void)actionSheet:(UIActionSheet *)sheet clickedButtonAtIndex:(NSInteger)index {
-    if (index == sheet.cancelButtonIndex) return;
-    if (sheet.tag == 9401) {
-        static const float rates[] = {1.0f, 1.25f, 1.5f, 2.0f};
-        if (index >= 0 && index < 4) [_context->player setPlaybackRate:rates[index]];
-    } else if (sheet.tag == 9402) {
-        static const NSTimeInterval times[] = {0, 900, 1800, 3600};
-        if (index >= 0 && index < 4) {
-            if (index == 0) [_context->player cancelSleepTimer];
-            else [_context->player setSleepTimer:times[index]];
-        }
-    }
-}
+- (void)showSpeedPicker { RewindShowPlaybackOptions(self.view, _context->player, NO); }
+- (void)showSleepPicker { RewindShowPlaybackOptions(self.view, _context->player, YES); }
 
 - (void)backPressed {
     [self.navigationController popViewControllerAnimated:YES];
@@ -1801,7 +1775,7 @@ static NSString *RewindNativeClock(NSTimeInterval seconds) {
 
 #pragma mark - account
 
-@interface RewindNativeAccountVC : UIViewController <UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate> {
+@interface RewindNativeAccountVC : UIViewController <UITableViewDataSource, UITableViewDelegate> {
     UITableView *_table;
     NSUInteger _profileRequest;
     UIImage *_photo;
@@ -1978,7 +1952,7 @@ static NSString *RewindNativeClock(NSTimeInterval seconds) {
 - (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
     [tableView deselectRowAtIndexPath:indexPath animated:YES];
     if (indexPath.section == 2) {
-        UIAlertView *alert = [[[UIAlertView alloc] initWithTitle:RewindL(@"account_sign_out") message:nil delegate:self
+        RewindAlert *alert = [[[RewindAlert alloc] initWithTitle:RewindL(@"account_sign_out") message:nil delegate:self
                                                cancelButtonTitle:RewindL(@"cancel")
                                                otherButtonTitles:RewindL(@"account_sign_out"), nil] autorelease];
         [alert show];
@@ -1993,7 +1967,7 @@ static NSString *RewindNativeClock(NSTimeInterval seconds) {
     [self.navigationController pushViewController:[[[RewindAccountLoginVC alloc] init] autorelease] animated:YES];
 }
 
-- (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
+- (void)alertView:(RewindAlert *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
     if (buttonIndex == alertView.cancelButtonIndex) return;
     RewindAccountSignOut();
 }
@@ -2008,7 +1982,7 @@ static NSString *RewindNativeClock(NSTimeInterval seconds) {
     UIImageView *_art;
     UILabel *_title, *_artist;
     UIButton *_play;
-    UIActivityIndicatorView *_spinner;
+    RewindSpinner *_spinner;
     NSString *_artURL;
 }
 - (id)initWithContext:(RewindNativeContext *)context tabs:(RewindChromeTabsController *)tabs;
@@ -2048,7 +2022,7 @@ static NSString *RewindNativeClock(NSTimeInterval seconds) {
     _play.showsTouchWhenHighlighted = YES;
     [_play addTarget:self action:@selector(playPressed) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:_play];
-    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
+    _spinner = [[RewindSpinner alloc] initWithActivityIndicatorStyle:RewindSpinnerWhite];
     _spinner.hidesWhenStopped = YES;
     _spinner.userInteractionEnabled = NO;
     [self addSubview:_spinner];

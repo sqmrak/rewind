@@ -1,3 +1,5 @@
+#import "rewind_navigation.h"
+#import "rewind_alert.h"
 #import "player_vc.h"
 
 #import <QuartzCore/QuartzCore.h>
@@ -431,6 +433,28 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
 - (void)showPlaylistPicker;
 @end
 
+void RewindShowPlaybackOptions(UIView *host, RewindPlayer *player, BOOL sleep) {
+    if (!host || !player) return;
+    RewindSheet *sheet = [[[RewindSheet alloc] initWithFrame:host.bounds] autorelease];
+    [sheet setHeaderTitle:RewindL(sleep ? @"menu_sleep" : @"menu_speed") subtitle:nil accessories:nil];
+    NSArray *titles = sleep ? [NSArray arrayWithObjects:RewindL(@"menu_off"), RewindL(@"menu_15"),
+                               RewindL(@"menu_30"), RewindL(@"menu_60"), nil] :
+                              [NSArray arrayWithObjects:@"1x", @"1.25x", @"1.5x", @"2x", nil];
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSUInteger i = 0; i < titles.count; ++i) {
+        [items addObject:[RewindSheetItem itemWithIcon:sleep ? @"sleep" : @"speed" title:[titles objectAtIndex:i] action:^{
+            static const float rates[] = {1.0f, 1.25f, 1.5f, 2.0f};
+            static const NSTimeInterval times[] = {0, 900, 1800, 3600};
+            if (sleep) {
+                if (i == 0) [player cancelSleepTimer];
+                else [player setSleepTimer:times[i]];
+            } else [player setPlaybackRate:rates[i]];
+        }]];
+    }
+    [sheet setItems:items];
+    [sheet showInView:host];
+}
+
 @implementation RewindPlayerVC
 
 - (id)initWithPlayer:(RewindPlayer *)player {
@@ -591,8 +615,8 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
     _repeatButton = [self addIcon:@"repeat" points:RW(28.0f) selector:@selector(repeatPressed)];
     _playButton.backgroundColor = RewindColorText();
     [_playButton setIconColor:[UIColor blackColor]];
-    _playSpinner = [[UIActivityIndicatorView alloc]
-                    initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
+    _playSpinner = [[RewindSpinner alloc]
+                    initWithActivityIndicatorStyle:RewindSpinnerGray];
     _playSpinner.hidesWhenStopped = YES;
     _playSpinner.userInteractionEnabled = NO;
     [self.view addSubview:_playSpinner];
@@ -695,14 +719,19 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
     CGRect b = self.view.bounds;
     _background.frame = b;
     CGFloat width = b.size.width, height = b.size.height;
-    CGFloat top = RewindStatusBarInset();
+    UIEdgeInsets safe = RewindSafeAreaInsetsForView(self.view);
+    CGFloat top = MAX(RewindStatusBarInset(), safe.top);
     BOOL landscape = width > height;
+    rewind_player_horizontal_t horizontal = rewind_player_horizontal(width, safe.left, safe.right,
+                                                                       RW(landscape ? 1200.0f : 620.0f));
+    CGFloat contentX = horizontal.x, contentWidth = horizontal.width;
+    if (contentWidth < 1.0f) return;
     /* short screens need tighter vertical spacing */
     BOOL compact = height - top < 520.0f;
     CGFloat side = RW(24.0f), header = compact ? RW(46.0f) : RW(56.0f);
     CGFloat tabsRowH = compact ? RW(40.0f) : RW(48.0f);
     /* keep tab titles above the home indicator */
-    CGFloat tabsH = tabsRowH + RewindBottomSafeInset();
+    CGFloat tabsH = tabsRowH + safe.bottom;
     CGFloat play = compact ? RW(64.0f) : RW(72.0f);
     CGFloat big = RW(52.0f), small = RW(48.0f), controlGap = RW(8.0f);
     CGFloat controlsWidth = rewind_player_controls_width(small, big, play, controlGap);
@@ -712,28 +741,28 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
     CGFloat gapPills = compact ? RW(14.0f) : RW(24.0f);
     CGFloat seekH = RW(24.0f), timesH = RW(16.0f);
     CGFloat gapControls = compact ? RW(6.0f) : RW(14.0f);
-    _closeButton.frame = CGRectMake(RW(6.0f), top, RW(48.0f), header);
-    _moreButton.frame = CGRectMake(width - RW(54.0f), top, RW(48.0f), header);
+    _closeButton.frame = CGRectMake(contentX + RW(6.0f), top, RW(48.0f), header);
+    _moreButton.frame = CGRectMake(contentX + contentWidth - RW(54.0f), top, RW(48.0f), header);
     CGFloat titleH = ceilf(_titleLabel.font.lineHeight), artistH = ceilf(_artistLabel.font.lineHeight);
     CGFloat below = gapArt + titleH + RW(2.0f) + artistH + gapMeta + pillsH + gapPills +
                     seekH + timesH + gapControls + play + RW(6.0f) + tabsH;
-    CGFloat metaX = side, metaW = width - side * 2.0f;
+    CGFloat metaX = contentX + side, metaW = contentWidth - side * 2.0f;
     CGFloat y;
     if (landscape) {
         /* center both columns between the header and tabs on tall ipads */
         CGFloat areaTop = top + header, areaH = height - tabsH - areaTop;
-        CGFloat art = MAX(1.0f, MIN(MIN(areaH - RW(16.0f), width * 0.42f),
-                                  width - side * 2.0f - RW(24.0f) - controlsWidth));
-        _artwork.frame = CGRectMake(side, areaTop + floorf(MAX(0.0f, areaH - art) * 0.5f), art, art);
+        CGFloat art = MAX(1.0f, MIN(MIN(areaH - RW(16.0f), contentWidth * 0.42f),
+                                  contentWidth - side * 2.0f - RW(24.0f) - controlsWidth));
+        _artwork.frame = CGRectMake(contentX + side, areaTop + floorf(MAX(0.0f, areaH - art) * 0.5f), art, art);
         metaX = CGRectGetMaxX(_artwork.frame) + RW(24.0f);
-        metaW = MAX(RW(120.0f), width - metaX - side);
+        metaW = MAX(RW(120.0f), contentX + contentWidth - metaX - side);
         CGFloat block = below - gapArt - RW(6.0f) - tabsH;
         y = areaTop + floorf(MAX(0.0f, areaH - block) * 0.5f);
     } else {
-        CGFloat art = floorf(MIN(width - side * 2.0f, height - top - header - below));
+        CGFloat art = floorf(MIN(contentWidth - side * 2.0f, height - top - header - below));
         art = MAX(RW(120.0f), art);
         if (_panel) art = MIN(art, MAX(RW(96.0f), MIN(RW(200.0f), height * 0.28f)));
-        _artwork.frame = CGRectMake(floorf((width - art) * 0.5f), top + header, art, art);
+        _artwork.frame = CGRectMake(contentX + floorf((contentWidth - art) * 0.5f), top + header, art, art);
         y = CGRectGetMaxY(_artwork.frame) + gapArt;
     }
     _titleLabel.frame = CGRectMake(metaX, y, metaW, titleH);
@@ -745,7 +774,8 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
         [self layoutActionsInWidth:metaW atY:y inset:0.0f height:pillsH];
         _actions.frame = CGRectMake(metaX, y - RW(4.0f), metaW, pillsH + RW(8.0f));
     } else {
-        [self layoutActionsInWidth:width atY:y inset:metaX height:pillsH];
+        [self layoutActionsInWidth:contentWidth atY:y inset:side height:pillsH];
+        _actions.frame = CGRectMake(contentX, y - RW(4.0f), contentWidth, pillsH + RW(8.0f));
     }
     y += pillsH + gapPills;
     _progress.frame = CGRectMake(metaX, y, metaW, seekH);
@@ -779,15 +809,15 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
     }
     _playButton.backgroundColor = RewindColorText();
     [_playButton setIconColor:[UIColor blackColor]];
-    CGFloat tabsX = landscape ? metaX : 0.0f, tabsW = landscape ? metaW : width;
+    CGFloat tabsX = landscape ? metaX : contentX, tabsW = landscape ? metaW : contentWidth;
     _tabBar.frame = CGRectMake(tabsX, height - tabsH, tabsW, tabsH);
     for (NSUInteger index = 0; index < _tabButtons.count; ++index)
         ((UIView *)[_tabButtons objectAtIndex:index]).frame = CGRectMake(index * tabsW / 3.0f, 0, tabsW / 3.0f, tabsRowH);
     if (_panel) {
-        /* in portrait the panel takes the whole screen, the artwork row inside it replaces the player's own */
+        /* the portrait panel replaces the player artwork row */
         CGRect panelFrame = landscape
             ? CGRectMake(metaX, top + header, metaW, height - top - header)
-            : CGRectMake(0, 0, width, height);
+            : CGRectMake(contentX, 0, contentWidth, height);
         _panel.bounds = CGRectMake(0, 0, panelFrame.size.width, panelFrame.size.height);
         _panel.center = CGPointMake(CGRectGetMidX(panelFrame), CGRectGetMidY(panelFrame));
     }
@@ -892,7 +922,7 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
     _menuTrack = [_player.track retain];
     [self performMenuAction:RewindPlayerMenuActionDownload];
 }
-- (void)closePressed { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)closePressed { RewindDismissScreen(self); }
 - (void)playPressed { [_player toggle]; }
 - (void)nextPressed { [_player nextTrack]; }
 - (void)previousPressed { [_player previousTrack]; }
@@ -1019,8 +1049,8 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
         hide.tag = 396;
         [hide addTarget:self action:@selector(hidePanel) forControlEvents:UIControlEventTouchUpInside];
         [_panel addSubview:hide];
-        _panelPlaySpinner = [[UIActivityIndicatorView alloc]
-                             initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
+        _panelPlaySpinner = [[RewindSpinner alloc]
+                             initWithActivityIndicatorStyle:RewindSpinnerWhite];
         _panelPlaySpinner.hidesWhenStopped = YES;
         _panelPlaySpinner.userInteractionEnabled = NO;
         _panelPlay.hidden = _player.loading;
@@ -1045,8 +1075,9 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
         [_panel addSubview:divider];
         _panelScroll = [[RewindScrollView alloc] initWithFrame:CGRectZero];
         _panelScroll.showsVerticalScrollIndicator = NO;
+        _panelScroll.clipsToBounds = YES;
         [_panel addSubview:_panelScroll];
-        /* lyric actions float over the bottom of the text on a soft fade */
+        /* keep a soft background behind the lyric actions */
         _panelFade = [[UIView alloc] initWithFrame:CGRectZero];
         _panelFade.userInteractionEnabled = NO;
         CAGradientLayer *fade = [CAGradientLayer layer];
@@ -1151,7 +1182,8 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
 
 /* the artwork row sits under the status bar on ios 7 and later, where the app draws behind it */
 - (CGFloat)panelHeaderHeight {
-    return RW(88.0f) + (_panel.bounds.size.width == self.view.bounds.size.width ? RewindStatusBarInset() : 0.0f);
+    return RW(88.0f) + (self.view.bounds.size.width <= self.view.bounds.size.height ?
+                         MAX(RewindStatusBarInset(), RewindSafeAreaInsetsForView(self.view).top) : 0.0f);
 }
 
 - (void)layoutPanelUnderline:(BOOL)animated {
@@ -1184,7 +1216,15 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
     _panelScroll.frame = CGRectMake(0, top + tabs, b.size.width, MAX(0, b.size.height - top - tabs));
     CGFloat pillH = RW(44.0f), gap = RW(12.0f);
     CGFloat shareW = [_panelShare preferredWidthForHeight:pillH], translateW = [_panelTranslate preferredWidthForHeight:pillH];
-    CGFloat x = floorf((b.size.width - shareW - gap - translateW) * 0.5f), y = b.size.height - pillH - RW(18.0f);
+    CGFloat available = MAX(0.0f, b.size.width - RW(16.0f) - gap);
+    if (shareW + translateW > available && shareW + translateW > 0.0f) {
+        CGFloat scale = available / (shareW + translateW);
+        shareW *= scale;
+        translateW *= scale;
+    }
+    rewind_lyrics_viewport_t viewport = rewind_lyrics_viewport(b.size.height, top + tabs, pillH,
+        RewindSafeAreaInsetsForView(self.view).bottom, RW(18.0f), RW(8.0f));
+    CGFloat x = floorf((b.size.width - shareW - gap - translateW) * 0.5f), y = viewport.actions_y;
     _panelShare.frame = CGRectMake(x, y, shareW, pillH);
     _panelTranslate.frame = CGRectMake(x + shareW + gap, y, translateW, pillH);
     _panelFade.frame = CGRectMake(0, b.size.height - RW(110.0f), b.size.width, RW(110.0f));
@@ -1197,6 +1237,12 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
 - (void)updatePanelPills {
     BOOL show = _selectedTab == 1 && _lyrics.lines.count > 0;
     _panelShare.hidden = _panelTranslate.hidden = _panelFade.hidden = !show;
+    CGFloat top = [self panelHeaderHeight] + RW(52.0f);
+    CGFloat bottom = RewindSafeAreaInsetsForView(self.view).bottom;
+    rewind_lyrics_viewport_t viewport = rewind_lyrics_viewport(_panel.bounds.size.height, top, RW(44.0f),
+                                                               bottom, RW(18.0f), RW(8.0f));
+    CGFloat height = show ? viewport.scroll_height : MAX(0.0f, _panel.bounds.size.height - bottom - top);
+    _panelScroll.frame = CGRectMake(0, top, _panel.bounds.size.width, height);
     [_panelTranslate setTitle:_showingTranslation ? RewindL(@"player_original") : RewindL(@"player_translate")];
     [_panelTranslate setNeedsLayout];
 }
@@ -1326,7 +1372,6 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
                 y += label.bounds.size.height + RW(20.0f);
             }
             _lastLyricIndex = -1;
-            [self highlightLyric];
         }
     } else {
         if (!_related || !_related.count) [self addPanelStatus:_relatedLoading ? RewindL(@"loading_tracks") :
@@ -1343,9 +1388,9 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
         }
     }
     for (UIView *view in _panelScroll.subviews) y = MAX(y, CGRectGetMaxY(view.frame));
-    /* the last lyric line must be able to scroll clear of the floating actions */
-    _panelScroll.contentSize = CGSizeMake(width, y + (_selectedTab == 1 ? RW(120.0f) : RW(28.0f)));
+    _panelScroll.contentSize = CGSizeMake(width, y + RW(28.0f));
     [self updatePanelPills];
+    if (_selectedTab == 1) [self highlightLyric];
 }
 
 /* the way back to the playlist the queue came from, and how many tracks are left in it */
@@ -1554,62 +1599,35 @@ static UIColor *RewindLyricDimColor(void) { return [UIColor colorWithWhite:1.0f 
 
 - (void)pickedPlaylist:(NSString *)title {
     if (!title) {
-        UIAlertView *create = [[[UIAlertView alloc] initWithTitle:RewindL(@"new_playlist")
+        RewindAlert *create = [[[RewindAlert alloc] initWithTitle:RewindL(@"new_playlist")
                                                            message:nil delegate:self
                                                  cancelButtonTitle:RewindL(@"cancel")
                                                  otherButtonTitles:RewindL(@"create"), nil] autorelease];
-        create.alertViewStyle = UIAlertViewStylePlainTextInput;
+        create.alertViewStyle = RewindAlertStylePlainTextInput;
         create.tag = 9302;
         [create show];
         return;
     }
+    NSString *playlistName = RewindPlaylistPickerDisplayName(title);
     RewindAddTrackToPickedPlaylist(_menuTrack, title, ^(NSError *error) {
-        RewindShowToast(self.view, error ? RewindFriendlyError(error) : RewindL(@"added_to_playlist"), RW(24.0f));
+        RewindShowToast(self.view, error ? RewindFriendlyError(error) : RewindPlaylistAddedMessage(playlistName), RW(24.0f));
     });
 }
 
-- (void)alertView:(UIAlertView *)alert clickedButtonAtIndex:(NSInteger)index {
+- (void)alertView:(RewindAlert *)alert clickedButtonAtIndex:(NSInteger)index {
     if (index == alert.cancelButtonIndex) return;
     if (alert.tag == 9302) {
         NSString *name = [[[alert textFieldAtIndex:0] text]
                           stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         if (!name.length) return;
         RewindCreatePlaylistWithTrack(name, _menuTrack, ^(NSError *error) {
-            RewindShowToast(self.view, error ? error.localizedDescription : RewindL(@"added_to_playlist"), RW(24.0f));
+            RewindShowToast(self.view, error ? error.localizedDescription : RewindPlaylistAddedMessage(name), RW(24.0f));
         });
     }
 }
 
-- (void)showSpeedPicker {
-    UIActionSheet *sheet = [[[UIActionSheet alloc] initWithTitle:RewindL(@"menu_speed") delegate:self
-                                               cancelButtonTitle:RewindL(@"cancel") destructiveButtonTitle:nil
-                                               otherButtonTitles:@"1x", @"1.25x", @"1.5x", @"2x", nil] autorelease];
-    sheet.tag = 9401;
-    [sheet showInView:self.view.window ?: self.view];
-}
-
-- (void)showSleepPicker {
-    UIActionSheet *sheet = [[[UIActionSheet alloc] initWithTitle:RewindL(@"menu_sleep") delegate:self
-                                               cancelButtonTitle:RewindL(@"cancel") destructiveButtonTitle:nil
-                                               otherButtonTitles:RewindL(@"menu_off"), RewindL(@"menu_15"),
-                                                                 RewindL(@"menu_30"), RewindL(@"menu_60"), nil] autorelease];
-    sheet.tag = 9402;
-    [sheet showInView:self.view.window ?: self.view];
-}
-
-- (void)actionSheet:(UIActionSheet *)sheet clickedButtonAtIndex:(NSInteger)index {
-    if (index == sheet.cancelButtonIndex) return;
-    if (sheet.tag == 9401) {
-        static const float rates[] = {1.0f, 1.25f, 1.5f, 2.0f};
-        if (index >= 0 && index < 4) [_player setPlaybackRate:rates[index]];
-    } else if (sheet.tag == 9402) {
-        static const NSTimeInterval times[] = {0, 900, 1800, 3600};
-        if (index >= 0 && index < 4) {
-            if (index == 0) [_player cancelSleepTimer];
-            else [_player setSleepTimer:times[index]];
-        }
-    }
-}
+- (void)showSpeedPicker { RewindShowPlaybackOptions(self.view, _player, NO); }
+- (void)showSleepPicker { RewindShowPlaybackOptions(self.view, _player, YES); }
 
 @end
 

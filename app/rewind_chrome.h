@@ -1,3 +1,4 @@
+#import "rewind_navigation.h"
 #ifndef REWIND_CHROME_H
 #define REWIND_CHROME_H
 
@@ -58,7 +59,7 @@ CGFloat RewindChromeGroupedFooterHeight(NSString *text, CGFloat width);
 @end
 
 /* pushes put a drawn back button on screens that have no left item of their own */
-@interface RewindChromeNavigationController : UINavigationController
+@interface RewindChromeNavigationController : RewindNavigationController
 @end
 
 /* a tab bar and the navigation stacks it switches, standing in for UITabBarController */

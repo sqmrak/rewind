@@ -23,6 +23,8 @@ NSArray *RewindTracksForPlaylist(NSString *name);
 
 /* picker rows: local playlists first, then editable youtube playlists when signed in */
 NSArray *RewindPlaylistPickerTitles(void);
+NSString *RewindPlaylistPickerDisplayName(NSString *title);
+NSString *RewindPlaylistAddedMessage(NSString *name);
 /* a scrolling sheet of the picker rows; picked gets the chosen row title, or nil for a new playlist. a uialertview
    with one button per playlist overflows its frame on ipad */
 void RewindShowPlaylistPicker(UIView *host, RewindTrack *track, void (^picked)(NSString *title));
@@ -30,7 +32,7 @@ void RewindShowPlaylistPicker(UIView *host, RewindTrack *track, void (^picked)(N
 void RewindAddTrackToPickedPlaylist(RewindTrack *track, NSString *title,
                                     void (^completion)(NSError *error));
 
-@interface RewindPlaylistsVC : UIViewController <UITableViewDataSource, UITableViewDelegate, UIAlertViewDelegate> {
+@interface RewindPlaylistsVC : UIViewController <UITableViewDataSource, UITableViewDelegate> {
     RewindPlayer *_player;
     RewindAPI *_api;
     NSMutableArray *_names;
@@ -49,8 +51,9 @@ void RewindAddTrackToPickedPlaylist(RewindTrack *track, NSString *title,
 @class RewindArtworkView;
 @class RewindIconButton;
 
-@interface RewindPlaylistVC : UIViewController <UIScrollViewDelegate, UIActionSheetDelegate> {
+@interface RewindPlaylistVC : UIViewController <UIScrollViewDelegate> {
     NSString *_playlistName;
+    NSDictionary *_downloadedPlaylist;
     RewindTrack *_remotePlaylist;
     NSUInteger _request;
     RewindPlayer *_player;
@@ -76,6 +79,7 @@ void RewindAddTrackToPickedPlaylist(RewindTrack *track, NSString *title,
     UILabel *_status;
 }
 
+- (id)initWithDownloadedPlaylist:(NSDictionary *)playlist player:(RewindPlayer *)player api:(RewindAPI *)api;
 - (id)initWithName:(NSString *)name player:(RewindPlayer *)player api:(RewindAPI *)api;
 /* a youtube playlist, album or liked music; tracks load from the network */
 - (id)initWithRemotePlaylist:(RewindTrack *)playlist player:(RewindPlayer *)player api:(RewindAPI *)api;

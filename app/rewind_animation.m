@@ -259,8 +259,6 @@ CGFloat RewindPopupScale(void) {
 
 /* a picture may hold this many pixels, which keeps a full screen tablet picture from asking for 30 MB */
 #define SNAPSHOT_PIXELS_MAX 4000000.0
-/* how far a screen travels as it comes in or goes away, in points */
-#define SWAP_DISTANCE 36.0f
 
 UIImageView *RewindSnapshotOfView(UIView *view) {
     CGSize size = view.bounds.size;
@@ -290,12 +288,23 @@ void RewindSwapViews(UIView *leaving, UIView *entering, int direction) {
         [leaving removeFromSuperview];
         return;
     }
-    CGFloat side = direction < 0 ? -1.0f : 1.0f;
-    entering.alpha = 0.0f;
-    entering.transform = CGAffineTransformMakeTranslation(side * SWAP_DISTANCE, 0.0f);
-    RewindAnimateView(entering, CGAffineTransformIdentity, 1.0f, REWIND_MOTION_ENTER, nil);
-    RewindAnimateView(leaving, CGAffineTransformMakeTranslation(-side * SWAP_DISTANCE, 0.0f), 0.0f, REWIND_MOTION_EXIT, ^(BOOL finished) {
+    CGFloat width = entering.bounds.size.width;
+    void (^done)(BOOL) = ^(BOOL finished) {
         (void)finished;
         [leaving removeFromSuperview];
-    });
+    };
+    if (direction > 0) {
+        /* the new screen slides in from the right and fades in over the old one, which steps back and dims.
+           the picture lies under the new screen, so only one layer is ever transparent and the window behind never shows */
+        RewindAnimateEnter(entering, CGAffineTransformMakeTranslation(width * REWIND_SCREEN_TRAVEL, 0.0f), 0.0f,
+                           REWIND_MOTION_SCREEN_IN);
+        RewindAnimateView(leaving, CGAffineTransformMakeTranslation(-width * REWIND_SCREEN_BACKSTEP, 0.0f),
+                          REWIND_SCREEN_DIMMED, REWIND_MOTION_SCREEN_UNDER, done);
+        return;
+    }
+    /* going back: the picture of the screen above slides off to the right and fades while the screen below returns from its step back */
+    RewindAnimateEnter(entering, CGAffineTransformMakeTranslation(-width * REWIND_SCREEN_BACKSTEP, 0.0f),
+                       REWIND_SCREEN_DIMMED, REWIND_MOTION_SCREEN_IN);
+    RewindAnimateView(leaving, CGAffineTransformMakeTranslation(width * REWIND_SCREEN_TRAVEL, 0.0f), 0.0f,
+                      REWIND_MOTION_SCREEN_OUT, done);
 }

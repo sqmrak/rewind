@@ -1,3 +1,5 @@
+#import "rewind_navigation.h"
+#import "rewind_alert.h"
 #import "playlist_vc.h"
 
 /* ios 5 sdk uses UIKit names for these text enums */
@@ -231,6 +233,18 @@ NSArray *RewindPlaylistPickerTitles(void) {
         if (RewindAccountPlaylistIsEditable(playlist.playlistID))
             [titles addObject:RewindRemotePickerTitle(playlist)];
     return titles;
+}
+
+NSString *RewindPlaylistPickerDisplayName(NSString *title) {
+    for (NSString *name in RewindPlaylistNames())
+        if ([name caseInsensitiveCompare:title] == NSOrderedSame) return name;
+    for (RewindTrack *playlist in RewindAccountCachedPlaylists())
+        if ([RewindRemotePickerTitle(playlist) isEqualToString:title]) return playlist.title;
+    return title;
+}
+
+NSString *RewindPlaylistAddedMessage(NSString *name) {
+    return [NSString stringWithFormat:RewindL(@"added_to_named_playlist"), name ?: @""];
 }
 
 void RewindShowPlaylistPicker(UIView *host, RewindTrack *track, void (^picked)(NSString *title)) {
@@ -500,22 +514,22 @@ static UILabel *RewindPlaylistStatusLabel(void) {
        presented, so dismissViewControllerAnimated: had nothing to dismiss */
     if (self.navigationController.viewControllers.count > 1)
         [self.navigationController popViewControllerAnimated:YES];
-    else [self dismissViewControllerAnimated:YES completion:nil];
+    else RewindDismissScreen(self);
 }
 
 - (void)addPressed {
-    UIAlertView *alert = [[[UIAlertView alloc] initWithTitle:RewindL(@"new_playlist")
+    RewindAlert *alert = [[[RewindAlert alloc] initWithTitle:RewindL(@"new_playlist")
                                                      message:[self showsRemote] ? @"YouTube · Private" : nil
                                                     delegate:self
                                            cancelButtonTitle:RewindL(@"cancel")
                                            otherButtonTitles:RewindL(@"create"), nil] autorelease];
-    alert.alertViewStyle = UIAlertViewStylePlainTextInput;
+    alert.alertViewStyle = RewindAlertStylePlainTextInput;
     [alert textFieldAtIndex:0].placeholder = RewindL(@"name_placeholder");
     alert.tag = 7301;
     [alert show];
 }
 
-- (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
+- (void)alertView:(RewindAlert *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
     if (alertView.tag == 7302) {
         if (buttonIndex != alertView.cancelButtonIndex) {
             RewindDeletePlaylist(_deleteName);
@@ -535,7 +549,7 @@ static UILabel *RewindPlaylistStatusLabel(void) {
         RewindCreatePlaylistWithTrack(name, nil, ^(NSError *error) {
             self.navigationItem.rightBarButtonItem.enabled = YES;
             if (error) {
-                [[[[UIAlertView alloc] initWithTitle:RewindL(@"new_playlist")
+                [[[[RewindAlert alloc] initWithTitle:RewindL(@"new_playlist")
                     message:[error localizedDescription] delegate:nil
                     cancelButtonTitle:RewindL(@"done") otherButtonTitles:nil] autorelease] show];
             } else [self reloadRows];
@@ -666,7 +680,7 @@ static UILabel *RewindPlaylistStatusLabel(void) {
 - (void)confirmDeletePlaylist:(NSString *)name {
     [_deleteName release];
     _deleteName = [name copy];
-    UIAlertView *alert = [[[UIAlertView alloc] initWithTitle:RewindL(@"delete_playlist")
+    RewindAlert *alert = [[[RewindAlert alloc] initWithTitle:RewindL(@"delete_playlist")
                                                      message:name delegate:self
                                            cancelButtonTitle:RewindL(@"cancel")
                                            otherButtonTitles:RewindL(@"delete_playlist"), nil] autorelease];
@@ -721,6 +735,12 @@ static UILabel *RewindPlaylistLabel(CGFloat size, RewindWeight weight, UIColor *
     return self;
 }
 
+- (id)initWithDownloadedPlaylist:(NSDictionary *)playlist player:(RewindPlayer *)player api:(RewindAPI *)api {
+    self = [self initWithName:[playlist objectForKey:@"name"] player:player api:api];
+    if (self) _downloadedPlaylist = [playlist copy];
+    return self;
+}
+
 - (id)initWithRemotePlaylist:(RewindTrack *)playlist player:(RewindPlayer *)player api:(RewindAPI *)api {
     self = [self initWithName:playlist.title player:player api:api];
     if (self) _remotePlaylist = [playlist retain];
@@ -730,6 +750,7 @@ static UILabel *RewindPlaylistLabel(CGFloat size, RewindWeight weight, UIColor *
 - (void)dealloc {
     [[NSNotificationCenter defaultCenter] removeObserver:self];
     [_playlistName release];
+    [_downloadedPlaylist release];
     [_remotePlaylist release];
     [_player release];
     [_api release];
@@ -802,6 +823,7 @@ static UILabel *RewindPlaylistLabel(CGFloat size, RewindWeight weight, UIColor *
     [_downloadButton addTarget:self action:@selector(downloadPlaylistPressed) forControlEvents:UIControlEventTouchUpInside];
     _downloadButton.accessibilityLabel = RewindL(@"playlist_download_all");
     [_headerView addSubview:_downloadButton];
+    _downloadButton.hidden = _downloadedPlaylist != nil;
 
     /* fixed over the scroll content, never affected by the header stretch or scroll */
     _backBacking = [[UIView alloc] initWithFrame:CGRectZero];
@@ -910,6 +932,7 @@ static UILabel *RewindPlaylistLabel(CGFloat size, RewindWeight weight, UIColor *
 }
 
 - (BOOL)canEditTracks {
+    if (_downloadedPlaylist) return NO;
     if (!_remotePlaylist) return YES;
     if (!RewindAccountIsSignedIn() || [self loadsFromPublicAPI]) return NO;
     return [_remotePlaylist.playlistID isEqualToString:@"LM"] ||
@@ -930,7 +953,7 @@ static UILabel *RewindPlaylistLabel(CGFloat size, RewindWeight weight, UIColor *
     if (!_remotePlaylist) {
         _tracksComplete = YES;
         [_tracks removeAllObjects];
-        [_tracks addObjectsFromArray:RewindTracksForPlaylist(_playlistName)];
+        [_tracks addObjectsFromArray:_downloadedPlaylist ? RewindDownloadedPlaylistTracks(_downloadedPlaylist) : RewindTracksForPlaylist(_playlistName)];
         _status.text = RewindL(@"no_tracks");
         _status.hidden = _tracks.count > 0;
         if (!_headerArt.image && _tracks.count)
@@ -1025,6 +1048,14 @@ static UILabel *RewindPlaylistLabel(CGFloat size, RewindWeight weight, UIColor *
 - (void)downloadPlaylistTracks:(NSArray *)tracks index:(NSUInteger)index failures:(NSUInteger)failures lastError:(NSError *)lastError {
     if (index >= tracks.count) {
         _downloadingPlaylist = NO;
+        NSString *identifier = _remotePlaylist.playlistID.length
+            ? [@"remote:" stringByAppendingString:_remotePlaylist.playlistID]
+            : [@"local:" stringByAppendingString:_playlistName];
+        if (!RewindSaveDownloadedPlaylist(identifier, _playlistName, tracks)) {
+            ++failures;
+            lastError = [NSError errorWithDomain:@"RewindDownload" code:13 userInfo:
+                [NSDictionary dictionaryWithObject:@"Could not save the offline playlist" forKey:NSLocalizedDescriptionKey]];
+        }
         NSString *message = failures
             ? [NSString stringWithFormat:RewindL(@"playlist_download_errors"), (unsigned long)failures,
                RewindFriendlyError(lastError) ?: RewindL(@"menu_download_failed")]
@@ -1032,14 +1063,15 @@ static UILabel *RewindPlaylistLabel(CGFloat size, RewindWeight weight, UIColor *
         RewindShowToast(self.view, message, RW(28.0f));
         return;
     }
-    RewindDownloadTrack([tracks objectAtIndex:index], _api, ^(NSError *error) {
+    RewindTrack *track = [tracks objectAtIndex:index];
+    RewindDownloadTrack(track, _api, ^(NSError *error) {
         [self downloadPlaylistTracks:tracks index:index + 1 failures:failures + (error ? 1 : 0)
                           lastError:error ?: lastError];
     });
 }
 
 - (void)downloadPlaylistPressed {
-    if (_downloadingPlaylist) return;
+    if (_downloadingPlaylist || _downloadedPlaylist) return;
     if (!_tracksComplete || !_tracks.count) {
         RewindShowToast(self.view, RewindL(@"playlist_download_unavailable"), RW(28.0f));
         return;
@@ -1051,20 +1083,15 @@ static UILabel *RewindPlaylistLabel(CGFloat size, RewindWeight weight, UIColor *
 
 - (void)confirmRemoveTrackAtIndex:(NSUInteger)index {
     if (index >= _tracks.count) return;
-    UIActionSheet *sheet = [[[UIActionSheet alloc]
-                             initWithTitle:((RewindTrack *)[_tracks objectAtIndex:index]).title
-                             delegate:self
-                             cancelButtonTitle:RewindL(@"cancel")
-                             destructiveButtonTitle:RewindL(@"menu_remove_playlist")
-                             otherButtonTitles:nil] autorelease];
-    sheet.tag = (NSInteger)(9700 + index);
-    [sheet showInView:self.view.window ?: self.view];
-}
-
-- (void)actionSheet:(UIActionSheet *)actionSheet clickedButtonAtIndex:(NSInteger)buttonIndex {
-    if (buttonIndex != actionSheet.destructiveButtonIndex) return;
-    NSUInteger index = (NSUInteger)(actionSheet.tag - 9700);
-    [self removeTrackAtIndex:index];
+    RewindTrack *track = [_tracks objectAtIndex:index];
+    RewindSheet *sheet = [[[RewindSheet alloc] initWithFrame:self.view.bounds] autorelease];
+    [sheet setHeaderTitle:track.title subtitle:RewindTrackArtistText(track) accessories:nil];
+    [sheet setItems:[NSArray arrayWithObject:
+        [RewindSheetItem itemWithIcon:@"playlist-remove" title:RewindL(@"menu_remove_playlist") action:^{
+            NSUInteger current = [_tracks indexOfObjectIdenticalTo:track];
+            if (current != NSNotFound) [self removeTrackAtIndex:current];
+        }]]];
+    [sheet showInView:self.view];
 }
 
 - (void)removeTrackAtIndex:(NSUInteger)index {
@@ -1076,10 +1103,7 @@ static UILabel *RewindPlaylistLabel(CGFloat size, RewindWeight weight, UIColor *
         void (^restore)(NSError *) = ^(NSError *error) {
             if (!error) return;
             /* the row went away optimistically; bring the list back to what youtube holds */
-            [[[[UIAlertView alloc] initWithTitle:RewindL(@"menu_remove_playlist")
-                                         message:RewindFriendlyError(error)
-                                        delegate:nil cancelButtonTitle:RewindL(@"done")
-                               otherButtonTitles:nil] autorelease] show];
+            RewindShowToast(self.view, RewindFriendlyError(error), RW(28.0f));
             [self reloadData];
         };
         if ([_remotePlaylist.playlistID isEqualToString:@"LM"])
@@ -1095,7 +1119,7 @@ static UILabel *RewindPlaylistLabel(CGFloat size, RewindWeight weight, UIColor *
     if (self.navigationController.viewControllers.count > 1)
         [self.navigationController popViewControllerAnimated:YES];
     else
-        [self dismissViewControllerAnimated:YES completion:nil];
+        RewindDismissScreen(self);
 }
 
 @end

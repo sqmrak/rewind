@@ -4,8 +4,7 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 
-@interface RewindSettingsVC : UIViewController <UITableViewDataSource, UITableViewDelegate,
-                                              UIAlertViewDelegate, UIActionSheetDelegate> {
+@interface RewindSettingsVC : UIViewController <UITableViewDataSource, UITableViewDelegate> {
     UITableView *_table;
     CAGradientLayer *_backgroundGradient;
 }

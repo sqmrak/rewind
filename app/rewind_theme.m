@@ -88,23 +88,22 @@ CGFloat RW(CGFloat dp) {
 
 /* -safeAreaInsets does not exist before ios 11, so it has to be reached
    through the runtime instead of called directly */
-static UIEdgeInsets RewindSafeAreaInsets(void) {
+UIEdgeInsets RewindSafeAreaInsetsForView(UIView *view) {
     UIEdgeInsets zero = UIEdgeInsetsZero;
-    UIWindow *window = [UIApplication sharedApplication].keyWindow;
-    if (!window) return zero;
+    if (!view) return zero;
     SEL sel = NSSelectorFromString(@"safeAreaInsets");
-    if (![window respondsToSelector:sel]) return zero;
-    IMP imp = [window methodForSelector:sel];
+    if (![view respondsToSelector:sel]) return zero;
+    IMP imp = [view methodForSelector:sel];
     if (!imp) return zero;
     UIEdgeInsets (*call)(id, SEL) = (UIEdgeInsets (*)(id, SEL))imp;
-    UIEdgeInsets insets = call(window, sel);
+    UIEdgeInsets insets = call(view, sel);
     if (insets.top < 0.0f || insets.left < 0.0f || insets.bottom < 0.0f || insets.right < 0.0f)
         return zero;
     return insets;
 }
 
 CGFloat RewindStatusBarInset(void) {
-    UIEdgeInsets safe = RewindSafeAreaInsets();
+    UIEdgeInsets safe = RewindSafeAreaInsetsForView([UIApplication sharedApplication].keyWindow);
     /* a notched or dynamic island device reports its true inset here; a
        plain rectangular screen reports zero and falls through to the bar */
     if (safe.top > 0.0f) return safe.top;
@@ -118,7 +117,7 @@ CGFloat RewindStatusBarInset(void) {
 }
 
 CGFloat RewindBottomSafeInset(void) {
-    return RewindSafeAreaInsets().bottom;
+    return RewindSafeAreaInsetsForView([UIApplication sharedApplication].keyWindow).bottom;
 }
 
 UIFont *RewindFont(CGFloat dp, RewindWeight weight) {

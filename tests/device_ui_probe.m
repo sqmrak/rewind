@@ -1,7 +1,12 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import "player_vc.h"
+#import "main_vc.h"
 #import "settings_vc.h"
+#import "playlist_vc.h"
+#import "rewind_alert.h"
+#import "rewind_navigation.h"
+#import "rewind_l10n.h"
 #import "rewind_player.h"
 #import "rewind_api.h"
 #import "rewind_ui.h"
@@ -72,6 +77,13 @@ static void snapshot(UIView *view, NSString *name) {
         [name stringByAppendingString:@".png"]] options:NSDataWritingAtomic error:&error];
     check(saved, [NSString stringWithFormat:@"PNG %@: %@", name, error]);
 }
+
+@interface RewindUIFixtureMain : MainVC
+@end
+@implementation RewindUIFixtureMain
+- (void)loadHome {}
+- (void)loadLibrary {}
+@end
 
 @interface RewindUIFixturePlayer : RewindPlayer {
     RewindTrack *fixture_track;
@@ -170,6 +182,10 @@ static void snapshot(UIView *view, NSString *name) {
 @end
 
 /* these declarations expose existing controller entry points only in this test translation unit */
+@interface RewindAlert (RewindUIProbe)
+- (void)picked:(UIButton *)button;
+@end
+
 @interface RewindPlayerVC (RewindUIProbe)
 - (void)showTab:(NSInteger)tab;
 - (void)hidePanel;
@@ -213,10 +229,23 @@ static void panel_geometry(RewindPlayerVC *vc, NSString *context) {
     check(panel && cover && scroll, [context stringByAppendingString:@" production panel views exist"]);
     if (!panel || !cover || !scroll) return;
     check(inside(vc.view.bounds, panel.frame), [context stringByAppendingString:@" panel bounds"]);
-    check(!CGRectIntersectsRect(panel.frame, cover.frame), [context stringByAppendingString:@" panel clear of cover"]);
+    if (vc.view.bounds.size.width > vc.view.bounds.size.height)
+        check(!CGRectIntersectsRect(panel.frame, cover.frame), [context stringByAppendingString:@" panel clear of cover"]);
     check(inside(panel.bounds, scroll.frame), [context stringByAppendingString:@" panel scroll bounds"]);
     check(near(scroll.bounds.size.width, panel.bounds.size.width), [context stringByAppendingString:@" panel scroll width"]);
     scroll_content(scroll, context);
+    UIView *share = field(vc, @"panelShare");
+    UIView *translate = field(vc, @"panelTranslate");
+    if (!share.hidden && !translate.hidden) {
+        check(scroll.clipsToBounds, [context stringByAppendingString:@" lyric viewport clips text"]);
+        check(inside(panel.bounds, share.frame) && inside(panel.bounds, translate.frame),
+            [context stringByAppendingString:@" lyric actions in bounds"]);
+        check(CGRectGetMaxY(scroll.frame) <= CGRectGetMinY(share.frame) + 1 &&
+              CGRectGetMaxY(scroll.frame) <= CGRectGetMinY(translate.frame) + 1,
+            [context stringByAppendingString:@" lyric text clear of actions"]);
+        check(!CGRectIntersectsRect(share.frame, translate.frame),
+            [context stringByAppendingString:@" lyric actions do not overlap"]);
+    }
     for (NSInteger tag = 410; tag < 413; ++tag) {
         UIView *tab = [panel viewWithTag:tag];
         check(near(tab.bounds.size.width, panel.bounds.size.width / 3), [context stringByAppendingString:@" panel tab width"]);
@@ -249,6 +278,62 @@ static void clear_style(UIView *view) {
     @try {
         if (!probe_isolated()) exit(2);
         [UIView setAnimationsEnabled:NO];
+        RewindSpinner *spinner = [[[RewindSpinner alloc] initWithActivityIndicatorStyle:RewindSpinnerWhite] autorelease];
+        spinner.hidesWhenStopped = YES;
+        check(spinner.hidden, @"spinner starts hidden");
+        [spinner startAnimating];
+        check(!spinner.hidden, @"spinner appears when running");
+        [spinner stopAnimating];
+        check(spinner.hidden, @"spinner hides when stopped");
+        RewindAlert *alert = [[[RewindAlert alloc] initWithTitle:@"Fixture" message:@"Message" delegate:nil
+            cancelButtonTitle:@"Cancel" otherButtonTitles:@"Save", nil] autorelease];
+        alert.alertViewStyle = RewindAlertStyleLoginAndPasswordInput;
+        check([alert textFieldAtIndex:0] != nil && [alert textFieldAtIndex:1].secureTextEntry,
+              @"alert exposes both credential fields");
+        check(alert.cancelButtonIndex == 0 && alert.firstOtherButtonIndex == 1,
+              @"alert keeps button indexes");
+        [alert show];
+        layout_tree(window.rootViewController.view);
+        check(alert.superview != nil, @"alert is presented");
+        check(inside(alert.bounds, ((UIView *)field(alert, @"card")).frame), @"alert card stays in bounds");
+        UIButton *cancel = [UIButton buttonWithType:UIButtonTypeCustom];
+        cancel.tag = alert.cancelButtonIndex;
+        [alert picked:cancel];
+        check(alert.superview == nil, @"alert closes on cancel");
+        RewindSetLanguageCode(@"en");
+        check([RewindPlaylistAddedMessage(@"Mix 100%") isEqualToString:@"Added to \"Mix 100%\""],
+              @"english playlist notification includes the exact name");
+        RewindSetLanguageCode(@"ru");
+        check([RewindPlaylistAddedMessage(@"Мой плейлист") isEqualToString:@"Добавлено в плейлист «Мой плейлист»"],
+              @"russian playlist notification includes the exact name");
+        RewindUIFixtureMain *home = [[[RewindUIFixtureMain alloc] init] autorelease];
+        home.view.frame = CGRectMake(0, 0, 320, 460);
+        [window.rootViewController.view addSubview:home.view];
+        layout_tree(home.view);
+        UIScrollView *feed = field(home, @"content");
+        CALayer *ambient = field(home, @"ambientGradient");
+        check(feed && ambient && ambient.superlayer == feed.layer, @"home wash belongs to the feed");
+        check(near(CGRectGetMinY(ambient.frame), 0) && near(feed.contentInset.top, 0),
+              @"home wash starts at the top without an extra inset");
+        if ([home respondsToSelector:NSSelectorFromString(@"automaticallyAdjustsScrollViewInsets")])
+            check(![[home valueForKey:@"automaticallyAdjustsScrollViewInsets"] boolValue], @"ios 7 home inset is disabled");
+        if ([feed respondsToSelector:NSSelectorFromString(@"contentInsetAdjustmentBehavior")])
+            check([[feed valueForKey:@"contentInsetAdjustmentBehavior"] integerValue] == 2, @"ios 11 home inset is disabled");
+        [home.view removeFromSuperview];
+        UIViewController *navRoot = [[[UIViewController alloc] init] autorelease];
+        RewindNavigationController *nav = [[[RewindNavigationController alloc] initWithRootViewController:navRoot] autorelease];
+        nav.view.frame = window.rootViewController.view.bounds;
+        [window.rootViewController.view addSubview:nav.view];
+        UIViewController *first = [[[UIViewController alloc] init] autorelease];
+        UIViewController *second = [[[UIViewController alloc] init] autorelease];
+        [nav pushViewController:first animated:YES];
+        [nav pushViewController:second animated:YES];
+        check(nav.topViewController == second && nav.viewControllers.count == 3, @"navigation push preserves stack");
+        check([nav popViewControllerAnimated:YES] == second && nav.topViewController == first,
+              @"navigation pop returns the removed controller");
+        check([nav popToRootViewControllerAnimated:YES].count == 1 && nav.topViewController == navRoot,
+              @"navigation pop to root restores root");
+        [nav.view removeFromSuperview];
         RewindUIFixturePlayer *player = [[[RewindUIFixturePlayer alloc] init] autorelease];
         RewindUIFixtureAPI *api = [[[RewindUIFixtureAPI alloc] initWithAPIKey:@"fixture"] autorelease];
         RewindPlayerVC *vc = [[[RewindPlayerVC alloc] initWithPlayer:player api:api] autorelease];

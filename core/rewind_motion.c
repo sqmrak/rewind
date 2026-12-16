@@ -90,6 +90,9 @@ double rewind_motion_duration(rewind_motion_curve curve) {
     case REWIND_MOTION_M3_EMPHASIZED_DECELERATE: return 0.4;
     case REWIND_MOTION_M3_EMPHASIZED_ACCELERATE: return 0.2;
     case REWIND_MOTION_M3_STANDARD: return 0.3;
+    case REWIND_MOTION_SCREEN_IN: return 0.24;
+    case REWIND_MOTION_SCREEN_OUT: return 0.20;
+    case REWIND_MOTION_SCREEN_UNDER: return 0.24;
     default: break;
     }
     return 0.0;
@@ -149,6 +152,10 @@ double rewind_motion_progress(rewind_motion_curve curve, double time) {
     /* the ease out and the ease in of UIKit */
     case REWIND_MOTION_POPUP_CLASSIC_ENTER: return bezier(time, 0.0, 0.0, 0.58, 1.0);
     case REWIND_MOTION_POPUP_CLASSIC_EXIT: return bezier(time, 0.42, 0.0, 1.0, 1.0);
+    /* the decelerate, accelerate and accelerate-decelerate curves for screen transitions */
+    case REWIND_MOTION_SCREEN_IN: return 1.0 - (1.0 - time) * (1.0 - time);
+    case REWIND_MOTION_SCREEN_OUT: return time * time;
+    case REWIND_MOTION_SCREEN_UNDER: return cos((time + 1.0) * 3.14159265358979323846) * 0.5 + 0.5;
     }
     return 0.0;
 }

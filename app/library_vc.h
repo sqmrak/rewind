@@ -27,6 +27,7 @@ typedef enum {
     RewindPlayer *_player;
     RewindAPI *_api;
     NSMutableArray *_tracks;
+    NSArray *_downloadedPlaylists;
     NSArray *_likedTracks;
     NSUInteger _likesRequest;
     BOOL _loadingLikes;

@@ -7,6 +7,18 @@
 
 @class RewindTrack;
 
+typedef enum { RewindSpinnerWhiteLarge, RewindSpinnerWhite, RewindSpinnerGray } RewindSpinnerStyle;
+@interface RewindSpinner : UIView {
+    BOOL _hidesWhenStopped;
+    BOOL _animating;
+    RewindSpinnerStyle _style;
+}
+@property(nonatomic, assign) BOOL hidesWhenStopped;
+- (id)initWithActivityIndicatorStyle:(RewindSpinnerStyle)style;
+- (void)startAnimating;
+- (void)stopAnimating;
+@end
+
 typedef void (^RewindAction)(void);
 
 /* ease out everywhere; a spring from ios 7 where uikit has one */
@@ -170,7 +182,7 @@ typedef enum {
 @end
 
 /* the black bottom sheet with rounded top corners: slides up over a dim, drags down to close */
-@interface RewindSheet : UIView <UIActionSheetDelegate> {
+@interface RewindSheet : UIView {
     UIView *_dim;
     UIView *_panel;
     UIScrollView *_scroll;

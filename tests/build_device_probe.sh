@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REWIND_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-REWIND_TOOLCHAIN="${REWIND_TC:-${THEOS:?set THEOS to theos root}/toolchain/linux/iphone/bin}"
+REWIND_TOOLCHAIN="${REWIND_TC:?set REWIND_TC to the toolchain bin directory}"
 REWIND_PROBE_SDK="${REWIND_SDK_V7:?set REWIND_SDK_V7 to the armv7 sdk}"
 REWIND_PROBE_APP="${REWIND_ROOT}/build/device-probe/RewindProbe.app"
 REWIND_PROBE_ACCOUNT=(app/rewind_account.m)

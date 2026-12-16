@@ -1,3 +1,5 @@
+#import "rewind_navigation.h"
+#import "rewind_alert.h"
 #import "artist_vc.h"
 
 #import <QuartzCore/QuartzCore.h>
@@ -584,29 +586,30 @@ static NSArray *RewindArtistPlayableTracks(NSArray *items) {
 
 - (void)pickedPlaylist:(NSString *)title {
     if (!title) {
-        UIAlertView *create = [[[UIAlertView alloc] initWithTitle:RewindL(@"new_playlist")
+        RewindAlert *create = [[[RewindAlert alloc] initWithTitle:RewindL(@"new_playlist")
                                                            message:nil delegate:self
                                                  cancelButtonTitle:RewindL(@"cancel")
                                                  otherButtonTitles:RewindL(@"create"), nil] autorelease];
-        create.alertViewStyle = UIAlertViewStylePlainTextInput;
+        create.alertViewStyle = RewindAlertStylePlainTextInput;
         create.tag = RewindArtistAlertCreatePlaylist;
         [create show];
         return;
     }
+    NSString *playlistName = RewindPlaylistPickerDisplayName(title);
     RewindAddTrackToPickedPlaylist(_menuTrack, title, ^(NSError *error) {
-        RewindShowToast(self.view, error ? RewindFriendlyError(error) : RewindL(@"added_to_playlist"), RW(24.0f));
+        RewindShowToast(self.view, error ? RewindFriendlyError(error) : RewindPlaylistAddedMessage(playlistName), RW(24.0f));
     });
 }
 
-- (void)alertView:(UIAlertView *)alert clickedButtonAtIndex:(NSInteger)index {
+- (void)alertView:(RewindAlert *)alert clickedButtonAtIndex:(NSInteger)index {
     if (index == alert.cancelButtonIndex) return;
     if (alert.tag == RewindArtistAlertCreatePlaylist) {
         NSString *name = [[[alert textFieldAtIndex:0] text]
                           stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         if (!name.length) return;
-        RewindCreatePlaylist(name);
-        RewindAddTrackToPlaylist(_menuTrack, name);
-        RewindShowToast(self.view, RewindL(@"added_to_playlist"), RW(24.0f));
+        RewindCreatePlaylistWithTrack(name, _menuTrack, ^(NSError *error) {
+            RewindShowToast(self.view, error ? RewindFriendlyError(error) : RewindPlaylistAddedMessage(name), RW(24.0f));
+        });
     }
 }
 
@@ -628,7 +631,7 @@ static NSArray *RewindArtistPlayableTracks(NSArray *items) {
     if (self.navigationController.viewControllers.count > 1)
         [self.navigationController popViewControllerAnimated:YES];
     else
-        [self dismissViewControllerAnimated:YES completion:nil];
+        RewindDismissScreen(self);
 }
 
 @end

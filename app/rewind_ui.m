@@ -9,6 +9,45 @@
 #import "rewind_l10n.h"
 #import "rewind_animation.h"
 
+@implementation RewindSpinner
+@synthesize hidesWhenStopped = _hidesWhenStopped;
+- (void)setHidesWhenStopped:(BOOL)value {
+    _hidesWhenStopped = value;
+    if (!_animating) self.hidden = value;
+}
+- (id)initWithActivityIndicatorStyle:(RewindSpinnerStyle)style {
+    CGFloat size = style == RewindSpinnerWhiteLarge ? RW(36.0f) : RW(22.0f);
+    self = [super initWithFrame:CGRectMake(0, 0, size, size)];
+    if (self) { _style = style; self.backgroundColor = [UIColor clearColor]; self.userInteractionEnabled = NO; }
+    return self;
+}
+- (void)drawRect:(CGRect)rect {
+    (void)rect;
+    CGContextRef context = UIGraphicsGetCurrentContext();
+    CGFloat width = self.bounds.size.width, height = self.bounds.size.height;
+    CGFloat radius = MAX(0, MIN(width, height) * 0.5f - RW(2.0f));
+    CGContextSetLineWidth(context, RW(2.5f));
+    CGContextSetLineCap(context, kCGLineCapRound);
+    CGContextSetStrokeColorWithColor(context, (_style == RewindSpinnerGray ? [UIColor darkGrayColor] : [UIColor whiteColor]).CGColor);
+    CGContextAddArc(context, width * 0.5f, height * 0.5f, radius, -(CGFloat)M_PI_2, (CGFloat)M_PI, 0);
+    CGContextStrokePath(context);
+}
+- (void)startAnimating {
+    if (_animating) return;
+    _animating = YES; self.hidden = NO;
+    if (!RewindReduceMotionEnabled()) {
+        CABasicAnimation *spin = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+        spin.fromValue = @0; spin.toValue = [NSNumber numberWithDouble:2.0 * M_PI];
+        spin.duration = 0.85; spin.repeatCount = HUGE_VALF;
+        [self.layer addAnimation:spin forKey:@"rewind.spinner"];
+    }
+}
+- (void)stopAnimating {
+    _animating = NO; [self.layer removeAnimationForKey:@"rewind.spinner"];
+    if (_hidesWhenStopped) self.hidden = YES;
+}
+@end
+
 void RewindAnimate(NSTimeInterval duration, void (^animations)(void), void (^completion)(BOOL finished)) {
     [UIView animateWithDuration:duration delay:0.0
                         options:UIViewAnimationOptionCurveEaseOut | UIViewAnimationOptionBeginFromCurrentState |
@@ -1250,38 +1289,10 @@ static void rewind_sheet_set_rect(UIView *view, CGRect rect) {
     }
 }
 
-- (void)showNativeInView:(UIView *)host {
-    NSString *title = ((UILabel *)[_header viewWithTag:1]).text;
-    NSString *subtitle = ((UILabel *)[_header viewWithTag:2]).text;
-    if (subtitle.length) title = title.length ? [NSString stringWithFormat:@"%@\n%@", title, subtitle] : subtitle;
-    UIActionSheet *sheet = [[[UIActionSheet alloc] initWithTitle:title delegate:self cancelButtonTitle:nil
-                                           destructiveButtonTitle:nil otherButtonTitles:nil] autorelease];
-    sheet.actionSheetStyle = UIActionSheetStyleBlackOpaque;
-    for (RewindSheetItem *item in _tiles) [sheet addButtonWithTitle:item.title];
-    for (RewindSheetItem *item in _items) [sheet addButtonWithTitle:item.title];
-    sheet.cancelButtonIndex = [sheet addButtonWithTitle:RewindL(@"cancel")];
-    [self retain];
-    /* ios 5 drops touches over the tab bar unless the sheet uses the full window */
-    [sheet showInView:host.window ?: host];
-}
-
-- (void)actionSheet:(UIActionSheet *)sheet didDismissWithButtonIndex:(NSInteger)index {
-    RewindAction action = nil;
-    if (index >= 0 && index != sheet.cancelButtonIndex) {
-        NSUInteger tiles = _tiles.count;
-        RewindSheetItem *item = (NSUInteger)index < tiles ? [_tiles objectAtIndex:(NSUInteger)index]
-            : ((NSUInteger)index - tiles < _items.count ? [_items objectAtIndex:(NSUInteger)index - tiles] : nil);
-        action = [[item.action copy] autorelease];
-    }
-    if (action) action();
-    [self release];
-}
-
 - (void)showInView:(UIView *)host {
-    if (RewindCurrentTheme() == RewindThemeSkeuomorphic) {
-        [self showNativeInView:host];
-        return;
-    }
+    UIView *root = host.window.rootViewController.view;
+    /* ios 5 clips touches outside the hosting controller, so cover the root above the tab bar */
+    if (root && [host isDescendantOfView:root]) host = root;
     rewind_sheet_set_rect(self, host.bounds);
     [host addSubview:self];
     _visible = NO;
@@ -1352,13 +1363,13 @@ void RewindUpdateStatusSpinner(UILabel *status, BOOL loading) {
     static const NSInteger tag = 7201;
     UIView *host = status.superview;
     if (!host) return;
-    UIActivityIndicatorView *spinner = (UIActivityIndicatorView *)[host viewWithTag:tag];
+    RewindSpinner *spinner = (RewindSpinner *)[host viewWithTag:tag];
     if (!loading || RewindCurrentTheme() != RewindThemeSkeuomorphic) {
         [spinner removeFromSuperview];
         return;
     }
     if (!spinner) {
-        spinner = [[[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite] autorelease];
+        spinner = [[[RewindSpinner alloc] initWithActivityIndicatorStyle:RewindSpinnerWhite] autorelease];
         spinner.tag = tag;
         [host addSubview:spinner];
     }
@@ -1372,8 +1383,12 @@ void RewindShowToast(UIView *host, NSString *text, CGFloat bottomInset) {
     UIFont *font = RewindFont(14.0f, RewindWeightRegular);
     CGFloat side = RW(12.0f);
     CGFloat width = MIN(host.bounds.size.width - side * 2.0f, 560.0f);
+    if (width <= RW(32.0f)) return;
     CGFloat textH = RewindTextSize(text, font, width - RW(32.0f)).height;
-    CGFloat height = MAX(RW(48.0f), textH + RW(28.0f));
+    CGFloat maxHeight = MAX(0.0f, host.bounds.size.height - bottomInset - side * 2.0f);
+    CGFloat height = MIN(maxHeight, MAX(RW(48.0f), MIN(textH, font.lineHeight * 3.0f) + RW(28.0f)));
+    if (height <= 0.0f) return;
+    [[host viewWithTag:7298] removeFromSuperview];
     UIView *toast = [[[UIView alloc] initWithFrame:CGRectMake(floorf((host.bounds.size.width - width) * 0.5f),
                                                               host.bounds.size.height - bottomInset - height - side,
                                                               width, height)] autorelease];
@@ -1381,13 +1396,15 @@ void RewindShowToast(UIView *host, NSString *text, CGFloat bottomInset) {
     toast.backgroundColor = [UIColor colorWithRed:0x32 / 255.0f green:0x32 / 255.0f blue:0x32 / 255.0f alpha:1.0f];
     toast.layer.cornerRadius = RW(4.0f);
     toast.userInteractionEnabled = NO;
+    toast.tag = 7298;
     toast.autoresizingMask = UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleLeftMargin |
                              UIViewAutoresizingFlexibleRightMargin;
     UILabel *label = [[[RewindTextLabel alloc] initWithFrame:CGRectInset(toast.bounds, RW(16.0f), 0.0f)] autorelease];
     label.backgroundColor = [UIColor clearColor];
     label.font = font;
     label.textColor = RewindColorText();
-    label.numberOfLines = 0;
+    label.numberOfLines = 3;
+    label.lineBreakMode = NSLineBreakByTruncatingTail;
     label.text = text;
     [toast addSubview:label];
     toast.alpha = 0.0f;

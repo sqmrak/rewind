@@ -1,3 +1,5 @@
+#import "rewind_ui.h"
+#import "rewind_alert.h"
 #import "account_vc.h"
 #import "rewind_text.h"
 
@@ -119,8 +121,8 @@ static UILabel *RewindLoginLabel(UIFont *font) {
     _qr.layer.masksToBounds = YES;
     [_card addSubview:_qr];
 
-    _spinner = [[UIActivityIndicatorView alloc]
-                initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleGray];
+    _spinner = [[RewindSpinner alloc]
+                initWithActivityIndicatorStyle:RewindSpinnerGray];
     _spinner.hidesWhenStopped = YES;
     [_card addSubview:_spinner];
 
@@ -312,7 +314,7 @@ static UILabel *RewindLoginLabel(UIFont *font) {
             case RewindDevicePollGranted:
                 [self stopPolling];
                 [self setStatus:RewindL(@"account_signed_in")];
-                UIAlertView *alert = [[[UIAlertView alloc] initWithTitle:RewindL(@"account_signed_in")
+                RewindAlert *alert = [[[RewindAlert alloc] initWithTitle:RewindL(@"account_signed_in")
                     message:error ? [error localizedDescription] :
                         [NSString stringWithFormat:@"YouTube channel: %@\nTo use another channel, sign in again. Select it if Google offers a channel choice. If no choice is offered, set your default YouTube channel before signing in again.",
                             RewindAccountName() ?: RewindL(@"account_signed_in")]
@@ -360,7 +362,7 @@ static UILabel *RewindLoginLabel(UIFont *font) {
         [self stopPolling];
 }
 
-- (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
+- (void)alertView:(RewindAlert *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
     if (alertView.tag == 940 && buttonIndex == alertView.firstOtherButtonIndex)
         [[UIApplication sharedApplication] openURL:[NSURL URLWithString:
             @"https://support.google.com/youtube/answer/6019090"]];

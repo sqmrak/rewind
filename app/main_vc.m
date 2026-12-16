@@ -1,3 +1,5 @@
+#import "rewind_navigation.h"
+#import "rewind_alert.h"
 #import "main_vc.h"
 
 #import <QuartzCore/QuartzCore.h>
@@ -117,7 +119,7 @@ static NSArray *RewindPlayableTracks(NSArray *items) {
     RewindAPI *_api;
     NSArray *_shelves;
     UITableView *_table;
-    UIActivityIndicatorView *_spinner;
+    RewindSpinner *_spinner;
     NSUInteger _request;
 }
 - (id)initWithLink:(RewindBrowseLink *)link owner:(MainVC *)owner api:(RewindAPI *)api;
@@ -240,6 +242,11 @@ static NSArray *RewindPlayableTracks(NSArray *items) {
     _chips.hidden = YES;
     [_chips setOnSelect:^(NSInteger index) { [owner selectChip:index]; }];
     _content = [[RewindScrollView alloc] initWithFrame:CGRectZero];
+    /* ios 7 and 11 otherwise inset the feed a second time and leave black above the wash */
+    if ([self respondsToSelector:NSSelectorFromString(@"setAutomaticallyAdjustsScrollViewInsets:")])
+        [self setValue:[NSNumber numberWithBool:NO] forKey:@"automaticallyAdjustsScrollViewInsets"];
+    if ([_content respondsToSelector:NSSelectorFromString(@"setContentInsetAdjustmentBehavior:")])
+        [_content setValue:[NSNumber numberWithInteger:2] forKey:@"contentInsetAdjustmentBehavior"];
     _content.backgroundColor = [UIColor clearColor];
     _content.showsVerticalScrollIndicator = NO;
     _content.alwaysBounceVertical = YES;
@@ -296,8 +303,8 @@ static NSArray *RewindPlayableTracks(NSArray *items) {
     _miniPlay = [[RewindIconButton buttonWithIcon:@"play" points:RW(26.0f)] retain];
     [_miniPlay setOnTap:^{ [owner->_player toggle]; }];
     [_mini addSubview:_miniPlay];
-    _miniSpinner = [[UIActivityIndicatorView alloc]
-                    initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
+    _miniSpinner = [[RewindSpinner alloc]
+                    initWithActivityIndicatorStyle:RewindSpinnerWhite];
     _miniSpinner.hidesWhenStopped = YES;
     _miniSpinner.userInteractionEnabled = NO;
     [_mini addSubview:_miniSpinner];
@@ -399,10 +406,8 @@ static NSArray *RewindPlayableTracks(NSArray *items) {
         [_content setContentOffset:CGPointZero animated:YES];
         return;
     }
-    /* what is on the screen is kept as a picture while the new tab is built under it, and slips away as the new one slips in */
-    UIImageView *leaving = _content.window ? RewindSnapshotOfView(_content) : nil;
-    if (leaving) [_content.superview insertSubview:leaving aboveSubview:_content];
-    int direction = tab > _selectedTab ? 1 : -1;
+    /* the previous feed must not appear beneath the next one during a tab change */
+    [_content.layer removeAnimationForKey:@"rewind.enter"];
     _selectedTab = tab;
     _visibleShelfCount = 6;
     [self updateTabs];
@@ -410,7 +415,9 @@ static NSArray *RewindPlayableTracks(NSArray *items) {
     [_content setContentOffset:CGPointZero animated:NO];
     [self rebuildContent];
     [self.view setNeedsLayout];
-    RewindSwapViews(leaving, _content, direction);
+    [self.view layoutIfNeeded];
+    RewindAnimateEnter(_content, CGAffineTransformIdentity, 0.0f,
+                       REWIND_MOTION_M3_EMPHASIZED_DECELERATE);
     if (tab == RewindTabExplore && !_exploreShelves) [self loadExplore];
     if (tab == RewindTabLibrary) [self loadLibrary];
 }
@@ -628,10 +635,26 @@ static UIImage *RewindAmbientImage(CGSize size, CGFloat hueA, CGFloat hueB) {
     return image;
 }
 
+/* keep the wash pinned to the top edge when bouncing down so black never shows above it */
+- (void)layoutAmbientGradient {
+    CGRect frame = _ambientGradient.frame;
+    CGFloat top = _content.contentOffset.y < 0.0f ? _content.contentOffset.y : 0.0f;
+    if (fabs(frame.origin.y - top) < 0.5) return;
+    frame.origin.y = top;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _ambientGradient.frame = frame;
+    [CATransaction commit];
+}
+
 - (void)refreshAmbientForWidth:(CGFloat)width {
     CGSize size = CGSizeMake(width, MAX(RW(400.0f), _ambientHeight));
     CGFloat previousHeight = _ambientGradient.frame.size.height;
-    _ambientGradient.frame = CGRectMake(0, 0, size.width, size.height);
+    CGFloat top = _content.contentOffset.y < 0.0f ? _content.contentOffset.y : 0.0f;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    _ambientGradient.frame = CGRectMake(0, top, size.width, size.height);
+    [CATransaction commit];
     if (fabsf(width - _ambientWidth) < 0.5f && fabsf(size.height - previousHeight) < 0.5f) return;
     if (width <= 0.0f) return;
     _ambientWidth = width;
@@ -700,16 +723,16 @@ static UIImage *RewindAmbientImage(CGSize size, CGFloat hueA, CGFloat hueB) {
 - (void)showPlayer {
     if (!_player.track) return;
     RewindPlayerVC *controller = [[[RewindPlayerVC alloc] initWithPlayer:_player api:_api] autorelease];
-    UINavigationController *navigation = [[[UINavigationController alloc] initWithRootViewController:controller] autorelease];
+    UINavigationController *navigation = [[[RewindNavigationController alloc] initWithRootViewController:controller] autorelease];
     navigation.modalPresentationStyle = UIModalPresentationFullScreen;
-    [self presentViewController:navigation animated:YES completion:nil];
+    RewindPresentScreen(self, navigation);
 }
 
 - (void)showAccount {
     RewindAccountPanelVC *account = [[[RewindAccountPanelVC alloc] initWithAPI:_api player:_player] autorelease];
-    UINavigationController *navigation = [[[UINavigationController alloc] initWithRootViewController:account] autorelease];
+    UINavigationController *navigation = [[[RewindNavigationController alloc] initWithRootViewController:account] autorelease];
     navigation.modalPresentationStyle = UIModalPresentationFullScreen;
-    [self presentViewController:navigation animated:YES completion:nil];
+    RewindPresentScreen(self, navigation);
 }
 
 - (void)openItem:(id)item inShelf:(RewindShelf *)shelf {
@@ -841,6 +864,7 @@ static UIImage *RewindAmbientImage(CGSize size, CGFloat hueA, CGFloat hueB) {
         return;
     }
     if (scrollView == _content) {
+        [self layoutAmbientGradient];
         NSArray *shelves = _selectedTab == RewindTabHome ? _shelves : _exploreShelves;
         (void)shelves;
         if (_selectedTab == RewindTabLibrary || _builtShelfCount >= _pendingShelves.count ||
@@ -918,7 +942,7 @@ static UIImage *RewindAmbientImage(CGSize size, CGFloat hueA, CGFloat hueB) {
             return y + tileH + RW(14.0f);
         }
         y = [self addHeader:shelf.title caption:nil atY:y width:width more:nil];
-        CGFloat pillW = floorf(width * 0.42f), pillH = RW(46.0f), rowGap = RW(8.0f);
+        CGFloat pillW = MIN(RW(220.0f), floorf(width * 0.42f)), pillH = RW(46.0f), rowGap = RW(8.0f);
         NSUInteger count = MIN((NSUInteger)30, links.count), columns = (count + 2) / 3;
         RewindScrollView *scroll = [[[RewindScrollView alloc] initWithFrame:
             CGRectMake(0, y, width, pillH * 3.0f + rowGap * 2.0f)] autorelease];
@@ -992,7 +1016,7 @@ static UIImage *RewindAmbientImage(CGSize size, CGFloat hueA, CGFloat hueB) {
     }
     RewindTrack *leading = [tracks objectAtIndex:0];
     BOOL video = [leading.resultType isEqualToString:@"Video"];
-    CGFloat cardW = floorf(width * (video ? 0.88f : 0.53f)), artH = video ? floorf(cardW * 9.0f / 16.0f) : cardW;
+    CGFloat cardW = MIN(RW(video ? 340.0f : 200.0f), floorf(width * (video ? 0.88f : 0.53f))), artH = video ? floorf(cardW * 9.0f / 16.0f) : cardW;
     CGFloat textH = video ? RW(56.0f) : RW(78.0f);
     NSUInteger count = MIN((NSUInteger)10, tracks.count);
     y = [self addHeader:shelf.title caption:shelf.caption atY:y width:width
@@ -1237,7 +1261,8 @@ static UIImage *RewindAmbientImage(CGSize size, CGFloat hueA, CGFloat hueB) {
     /* the tiles queue one another: a tap plays the squares as a list, wherever each came from */
     RewindShelf *queueShelf = [[[RewindShelf alloc] initWithTitle:shelf.title items:tracks] autorelease];
     CGFloat side = RW(16.0f), gap = RW(8.0f);
-    CGFloat tile = floorf((width - side * 2.0f - gap * 2.0f) / 3.0f);
+    CGFloat tile = MIN(RW(150.0f), floorf((width - side * 2.0f - gap * 2.0f) / 3.0f));
+    CGFloat gridSide = floorf((width - tile * 3.0f - gap * 2.0f) * 0.5f);
     CGFloat height = tile * 3.0f + gap * 2.0f;
     /* the first page gives its ninth square to the mixes tile, later pages hold nine tracks */
     NSUInteger count = MIN((NSUInteger)(8 + 2 * 9), tracks.count);
@@ -1252,10 +1277,10 @@ static UIImage *RewindAmbientImage(CGSize size, CGFloat hueA, CGFloat hueB) {
     for (NSUInteger index = 0; index < count; ++index) {
         NSUInteger page = index < 8 ? 0 : 1 + (index - 8) / 9;
         NSUInteger slot = index < 8 ? index : (index - 8) % 9;
-        CGRect frame = CGRectMake(page * width + side + (slot % 3) * (tile + gap), (slot / 3) * (tile + gap), tile, tile);
+        CGRect frame = CGRectMake(page * width + gridSide + (slot % 3) * (tile + gap), (slot / 3) * (tile + gap), tile, tile);
         [scroll addSubview:[self gridTileForTrack:[tracks objectAtIndex:index] frame:frame shelf:queueShelf]];
     }
-    CGRect moreFrame = CGRectMake(side + 2 * (tile + gap), 2 * (tile + gap), tile, tile);
+    CGRect moreFrame = CGRectMake(gridSide + 2 * (tile + gap), 2 * (tile + gap), tile, tile);
     [scroll addSubview:[self gridMoreTileWithFrame:moreFrame]];
     [_content addSubview:scroll];
     RewindPageDots *dots = [[[RewindPageDots alloc] initWithFrame:CGRectMake(0, y + height + RW(8.0f), width, RW(14.0f))] autorelease];
@@ -1520,6 +1545,7 @@ static UIImage *RewindAmbientImage(CGSize size, CGFloat hueA, CGFloat hueB) {
             cell.backgroundColor = RewindColorBackground();
             cell.selectionStyle = UITableViewCellSelectionStyleNone;
             RewindTrackRow *row = [[[RewindTrackRow alloc] initWithFrame:CGRectZero] autorelease];
+            row.autoresizingMask = UIViewAutoresizingFlexibleWidth;
             row.tag = 11;
             row.pressScales = NO;
             [cell.contentView addSubview:row];
@@ -1662,28 +1688,29 @@ static UIImage *RewindAmbientImage(CGSize size, CGFloat hueA, CGFloat hueB) {
 
 - (void)pickedPlaylist:(NSString *)title {
     if (!title) {
-        UIAlertView *create = [[[UIAlertView alloc] initWithTitle:RewindL(@"new_playlist")
+        RewindAlert *create = [[[RewindAlert alloc] initWithTitle:RewindL(@"new_playlist")
                                                            message:nil delegate:self
                                                  cancelButtonTitle:RewindL(@"cancel")
                                                  otherButtonTitles:RewindL(@"create"), nil] autorelease];
-        create.alertViewStyle = UIAlertViewStylePlainTextInput;
+        create.alertViewStyle = RewindAlertStylePlainTextInput;
         create.tag = RewindAlertCreatePlaylist;
         [create show];
         return;
     }
+    NSString *playlistName = RewindPlaylistPickerDisplayName(title);
     RewindAddTrackToPickedPlaylist(_actionTrack, title, ^(NSError *error) {
-        RewindShowToast(self.view, error ? RewindFriendlyError(error) : RewindL(@"added_to_playlist"), RewindBottomHeight());
+        RewindShowToast(self.view, error ? RewindFriendlyError(error) : RewindPlaylistAddedMessage(playlistName), RewindBottomHeight());
     });
 }
 
-- (void)alertView:(UIAlertView *)alert clickedButtonAtIndex:(NSInteger)index {
+- (void)alertView:(RewindAlert *)alert clickedButtonAtIndex:(NSInteger)index {
     if (index == alert.cancelButtonIndex) return;
     if (alert.tag == RewindAlertCreatePlaylist) {
         NSString *title = [[[alert textFieldAtIndex:0] text]
                            stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
         if (!title.length) return;
         RewindCreatePlaylistWithTrack(title, _actionTrack, ^(NSError *error) {
-            RewindShowToast(self.view, error ? error.localizedDescription : RewindL(@"added_to_playlist"),
+            RewindShowToast(self.view, error ? error.localizedDescription : RewindPlaylistAddedMessage(title),
                             RewindBottomHeight());
         });
     }
@@ -1698,17 +1725,10 @@ static UIImage *RewindAmbientImage(CGSize size, CGFloat hueA, CGFloat hueB) {
 - (void)downloadTrack:(RewindTrack *)track {
     if (!track.videoID.length) return;
     RewindShowToast(self.view, RewindL(@"menu_download_started"), RewindBottomHeight());
-    [_api audioURLForTrack:track completion:^(NSURL *url, NSError *error) {
-        if (!url || error) {
-            RewindShowToast(self.view, RewindFriendlyError(error) ?: RewindL(@"menu_download_failed"),
-                            RewindBottomHeight());
-            return;
-        }
-        RewindStartDownload(url, track.videoID, ^(NSError *downloadError) {
-            RewindShowToast(self.view, downloadError ? RewindFriendlyError(downloadError)
-                                                      : RewindL(@"menu_download_done"), RewindBottomHeight());
-        });
-    }];
+    RewindDownloadTrack(track, _api, ^(NSError *error) {
+        RewindShowToast(self.view, error ? RewindFriendlyError(error) : RewindL(@"menu_download_done"),
+                        RewindBottomHeight());
+    });
 }
 
 @end
@@ -1775,6 +1795,7 @@ static UIImage *RewindAmbientImage(CGSize size, CGFloat hueA, CGFloat hueB) {
         cell.backgroundColor = RewindColorBackground();
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         RewindTrackRow *row = [[[RewindTrackRow alloc] initWithFrame:CGRectZero] autorelease];
+        row.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         row.tag = 11;
         [cell.contentView addSubview:row];
     }
@@ -1850,7 +1871,7 @@ static UIImage *RewindAmbientImage(CGSize size, CGFloat hueA, CGFloat hueB) {
     _table.delegate = self;
     _table.dataSource = self;
     [self.view addSubview:_table];
-    _spinner = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhiteLarge];
+    _spinner = [[RewindSpinner alloc] initWithActivityIndicatorStyle:RewindSpinnerWhiteLarge];
     _spinner.center = CGPointMake(self.view.bounds.size.width * 0.5f, RW(120.0f));
     _spinner.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin;
     [self.view addSubview:_spinner];
@@ -1916,6 +1937,7 @@ static const NSUInteger RewindBrowsePageRows = 8;
         cell.backgroundColor = RewindColorBackground();
         cell.selectionStyle = UITableViewCellSelectionStyleNone;
         RewindTrackRow *row = [[[RewindTrackRow alloc] initWithFrame:CGRectZero] autorelease];
+        row.autoresizingMask = UIViewAutoresizingFlexibleWidth;
         row.tag = 11;
         [cell.contentView addSubview:row];
     }

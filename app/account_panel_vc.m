@@ -1,3 +1,5 @@
+#import "rewind_navigation.h"
+#import "rewind_alert.h"
 #import "account_panel_vc.h"
 
 #import <QuartzCore/QuartzCore.h>
@@ -164,7 +166,7 @@
     if (self.navigationController.viewControllers.count > 1)
         [self.navigationController popViewControllerAnimated:YES];
     else
-        [self dismissViewControllerAnimated:YES completion:nil];
+        RewindDismissScreen(self);
 }
 
 - (void)managePressed {
@@ -220,7 +222,7 @@
         return;
     }
     if (signedIn && index == 3) {
-        UIAlertView *alert = [[[UIAlertView alloc] initWithTitle:RewindL(@"account_sign_out")
+        RewindAlert *alert = [[[RewindAlert alloc] initWithTitle:RewindL(@"account_sign_out")
                                                          message:nil delegate:self
                                                cancelButtonTitle:RewindL(@"cancel")
                                                otherButtonTitles:RewindL(@"account_sign_out"), nil] autorelease];
@@ -236,7 +238,7 @@
     }
 }
 
-- (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
+- (void)alertView:(RewindAlert *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
     if (buttonIndex == alertView.cancelButtonIndex) return;
     RewindAccountSignOut();
 }

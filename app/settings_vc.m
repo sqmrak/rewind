@@ -1,3 +1,5 @@
+#import "rewind_navigation.h"
+#import "rewind_alert.h"
 #import "settings_vc.h"
 
 /* ios 5 sdk uses UIKit names for text alignment */
@@ -214,7 +216,7 @@
     if ([self.navigationController.viewControllers count] > 1)
         [self.navigationController popViewControllerAnimated:YES];
     else
-        [self dismissViewControllerAnimated:YES completion:nil];
+        RewindDismissScreen(self);
 }
 
 - (NSInteger)numberOfSectionsInTableView:(UITableView *)tableView {
@@ -408,38 +410,43 @@
 }
 
 - (void)showLanguagePicker {
-    UIActionSheet *sheet = [[[UIActionSheet alloc]
-                             initWithTitle:RewindL(@"language")
-                             delegate:self
-                             cancelButtonTitle:RewindL(@"cancel")
-                             destructiveButtonTitle:nil
-                             otherButtonTitles:RewindL(@"english"), RewindL(@"russian"), nil]
-                            autorelease];
-    sheet.tag = 900;
-    [sheet showInView:self.view.window ?: self.view];
+    RewindSheet *sheet = [[[RewindSheet alloc] initWithFrame:self.view.bounds] autorelease];
+    [sheet setHeaderTitle:RewindL(@"language") subtitle:nil accessories:nil];
+    NSMutableArray *items = [NSMutableArray array];
+    NSArray *codes = [NSArray arrayWithObjects:@"en", @"ru", nil];
+    NSArray *titles = [NSArray arrayWithObjects:RewindL(@"english"), RewindL(@"russian"), nil];
+    for (NSUInteger i = 0; i < codes.count; ++i) {
+        NSString *code = [codes objectAtIndex:i];
+        [items addObject:[RewindSheetItem itemWithIcon:@"language" title:[titles objectAtIndex:i] action:^{
+            if (![code isEqualToString:RewindLanguageCode()])
+                RewindReloadInterface(@"reload_language", ^{ RewindSetLanguageCode(code); });
+        }]];
+    }
+    [sheet setItems:items];
+    [sheet showInView:self.view];
 }
 
 - (void)showThemePicker {
-    UIActionSheet *sheet = [[[UIActionSheet alloc]
-                             initWithTitle:RewindL(@"theme")
-                             delegate:self
-                             cancelButtonTitle:RewindL(@"cancel")
-                             destructiveButtonTitle:nil
-                             otherButtonTitles:RewindL(@"theme_skeuomorphic"), RewindL(@"theme_material"), nil]
-                            autorelease];
-    sheet.tag = 902;
-    [sheet showInView:self.view.window ?: self.view];
+    RewindSheet *sheet = [[[RewindSheet alloc] initWithFrame:self.view.bounds] autorelease];
+    [sheet setHeaderTitle:RewindL(@"theme") subtitle:nil accessories:nil];
+    NSMutableArray *items = [NSMutableArray array];
+    NSArray *titles = [NSArray arrayWithObjects:RewindL(@"theme_skeuomorphic"), RewindL(@"theme_material"), nil];
+    for (NSUInteger i = 0; i < titles.count; ++i) {
+        RewindTheme theme = i == 0 ? RewindThemeSkeuomorphic : RewindThemeMaterialDesign3;
+        [items addObject:[RewindSheetItem itemWithIcon:@"settings" title:[titles objectAtIndex:i] action:^{
+            if (theme != RewindCurrentTheme()) RewindReloadInterface(@"reload_theme", ^{ RewindSetTheme(theme); });
+        }]];
+    }
+    [sheet setItems:items];
+    [sheet showInView:self.view];
 }
 
 - (void)showAccountSheet {
-    UIActionSheet *sheet = [[[UIActionSheet alloc]
-                             initWithTitle:RewindAccountEmail() ?: RewindAccountName()
-                             delegate:self
-                             cancelButtonTitle:RewindL(@"cancel")
-                             destructiveButtonTitle:RewindL(@"account_sign_out")
-                             otherButtonTitles:nil] autorelease];
-    sheet.tag = 901;
-    [sheet showInView:self.view.window ?: self.view];
+    RewindSheet *sheet = [[[RewindSheet alloc] initWithFrame:self.view.bounds] autorelease];
+    [sheet setHeaderTitle:RewindAccountEmail() ?: RewindAccountName() subtitle:nil accessories:nil];
+    [sheet setItems:[NSArray arrayWithObject:[RewindSheetItem itemWithIcon:@"logout"
+        title:RewindL(@"account_sign_out") action:^{ RewindAccountSignOut(); }]]];
+    [sheet showInView:self.view];
 }
 
 - (void)accountChanged:(NSNotification *)note {
@@ -447,35 +454,14 @@
     [_table reloadData];
 }
 
-- (void)actionSheet:(UIActionSheet *)actionSheet clickedButtonAtIndex:(NSInteger)buttonIndex {
-    if (actionSheet.tag == 901 && buttonIndex == actionSheet.destructiveButtonIndex) RewindAccountSignOut();
-}
-
-/* language and theme rebuild every screen, this one included, so they wait for the sheet to finish
-   dismissing: uikit still messages its delegate during the animation and this page is that delegate */
-- (void)actionSheet:(UIActionSheet *)actionSheet didDismissWithButtonIndex:(NSInteger)buttonIndex {
-    if (buttonIndex == actionSheet.cancelButtonIndex) return;
-    if (actionSheet.tag == 900) {
-        NSString *code = buttonIndex == 0 ? @"en" : (buttonIndex == 1 ? @"ru" : nil);
-        if (!code || [code isEqualToString:RewindLanguageCode()]) return;
-        actionSheet.delegate = nil;
-        RewindReloadInterface(@"reload_language", ^{ RewindSetLanguageCode(code); });
-    } else if (actionSheet.tag == 902) {
-        RewindTheme theme = buttonIndex == 0 ? RewindThemeSkeuomorphic : RewindThemeMaterialDesign3;
-        if (buttonIndex > 1 || theme == RewindCurrentTheme()) return;
-        actionSheet.delegate = nil;
-        RewindReloadInterface(@"reload_theme", ^{ RewindSetTheme(theme); });
-    }
-}
-
 - (void)showAPIKeyEditor {
-    UIAlertView *alert = [[[UIAlertView alloc] initWithTitle:RewindL(@"api_key")
+    RewindAlert *alert = [[[RewindAlert alloc] initWithTitle:RewindL(@"api_key")
                                                      message:RewindL(@"api_key_hint")
                                                     delegate:self
                                            cancelButtonTitle:RewindL(@"cancel")
                                            otherButtonTitles:RewindL(@"save"), nil] autorelease];
     alert.tag = 920;
-    alert.alertViewStyle = UIAlertViewStylePlainTextInput;
+    alert.alertViewStyle = RewindAlertStylePlainTextInput;
     UITextField *field = [alert textFieldAtIndex:0];
     field.text = [[NSUserDefaults standardUserDefaults]
                   objectForKey:REWIND_API_KEY_DEFAULTS_KEY];
@@ -486,13 +472,13 @@
 }
 
 - (void)showPOTProviderEditor {
-    UIAlertView *alert = [[[UIAlertView alloc] initWithTitle:RewindL(@"pot_provider")
+    RewindAlert *alert = [[[RewindAlert alloc] initWithTitle:RewindL(@"pot_provider")
                                                      message:RewindL(@"pot_provider_hint")
                                                     delegate:self
                                            cancelButtonTitle:RewindL(@"cancel")
                                            otherButtonTitles:RewindL(@"save"), nil] autorelease];
     alert.tag = 921;
-    alert.alertViewStyle = UIAlertViewStylePlainTextInput;
+    alert.alertViewStyle = RewindAlertStylePlainTextInput;
     UITextField *field = [alert textFieldAtIndex:0];
     field.text = [[NSUserDefaults standardUserDefaults]
                   objectForKey:REWIND_POT_PROVIDER_DEFAULTS_KEY];
@@ -507,11 +493,11 @@
     NSString *message = RewindLanguageIsRussian()
         ? @"В Google Cloud включите YouTube Data API v3 и создайте клиент OAuth типа TVs and Limited Input devices. Вставьте его ID и секрет. Для прежнего ID можно оставить секрет пустым. После сохранения войдите заново."
         : @"In Google Cloud, enable YouTube Data API v3 and create an OAuth client of type TVs and Limited Input devices. Paste its ID and secret. For the saved ID, leave the secret empty to keep it. Sign in again after saving.";
-    UIAlertView *alert = [[[UIAlertView alloc] initWithTitle:RewindLanguageIsRussian()
+    RewindAlert *alert = [[[RewindAlert alloc] initWithTitle:RewindLanguageIsRussian()
         ? @"Настройка YouTube OAuth" : @"YouTube OAuth setup" message:message delegate:self
         cancelButtonTitle:RewindL(@"cancel") otherButtonTitles:RewindL(@"save"), nil] autorelease];
     alert.tag = 930;
-    alert.alertViewStyle = UIAlertViewStyleLoginAndPasswordInput;
+    alert.alertViewStyle = RewindAlertStyleLoginAndPasswordInput;
     UITextField *clientID = [alert textFieldAtIndex:0];
     clientID.text = RewindAccountOAuthClientID();
     clientID.placeholder = @"OAuth client ID";
@@ -530,14 +516,14 @@
     NSString *message = RewindLanguageIsRussian()
         ? @"Сохранено. Текущий вход использует прежний клиент. Войдите заново, чтобы применить настройку. Доступ к API проверяется при входе; плейлисты сейчас не создаются."
         : @"Saved. The current sign-in keeps its original client. Sign in again to apply this setup. API access is checked during sign-in; no playlist is created now.";
-    UIAlertView *alert = [[[UIAlertView alloc] initWithTitle:RewindL(@"section_account")
+    RewindAlert *alert = [[[RewindAlert alloc] initWithTitle:RewindL(@"section_account")
         message:message delegate:self cancelButtonTitle:RewindL(@"done")
         otherButtonTitles:RewindL(@"account_sign_in"), nil] autorelease];
     alert.tag = 932;
     [alert show];
 }
 
-- (void)alertView:(UIAlertView *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
+- (void)alertView:(RewindAlert *)alertView clickedButtonAtIndex:(NSInteger)buttonIndex {
     if (alertView.tag == 930 || alertView.tag == 931) {
         if (buttonIndex != alertView.firstOtherButtonIndex) {
             if (alertView.tag == 930) [alertView textFieldAtIndex:1].text = @"";
@@ -551,7 +537,7 @@
         BOOL saved = RewindAccountSetOAuthClient(clientID, secret, &error);
         if (alertView.tag == 930) [alertView textFieldAtIndex:1].text = @"";
         if (!saved) {
-            [[[[UIAlertView alloc] initWithTitle:RewindL(@"section_account")
+            [[[[RewindAlert alloc] initWithTitle:RewindL(@"section_account")
                 message:[error localizedDescription] delegate:nil cancelButtonTitle:RewindL(@"done")
                 otherButtonTitles:nil] autorelease] show];
             return;
@@ -607,7 +593,7 @@
     if (indexPath.section == 0) {
         if (indexPath.row == 1) { [self showOAuthSetup]; return; }
         if (indexPath.row == 2) {
-            UIAlertView *alert = [[[UIAlertView alloc] initWithTitle:RewindLanguageIsRussian()
+            RewindAlert *alert = [[[RewindAlert alloc] initWithTitle:RewindLanguageIsRussian()
                 ? @"Сбросить YouTube OAuth" : @"Reset YouTube OAuth"
                 message:RewindLanguageIsRussian()
                     ? @"Следующий вход будет использовать встроенный TV-клиент. Он не может создавать плейлисты через Data API. Текущий вход сохранится."

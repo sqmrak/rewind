@@ -26,14 +26,15 @@ a youtube music client for jailbroken ios 5 to 16, one deb. formerly tunetube.
 - the bundled login reads the selected profile, liked music and playlists
 - creating youtube playlists needs your own oauth setup in settings
 - signed-out playlists stay local
-- public playlists and albums open without signing in; the download button saves their loaded tracks for offline use
+- public playlists and albums open without signing in; the download button saves their loaded tracks as a separate offline playlist
+- downloads made before offline playlists were added remain available as individual tracks
 - device sign-in uses alternate google oauth hosts after dns or tls connection failures
 
 ## install
 
 ```bash
-scp rewind_*.deb root@<device-ip>:/var/mobile/
-ssh root@<device-ip> dpkg -i /var/mobile/rewind_*.deb
+scp build/Rewind-v*.deb root@<device-ip>:/var/mobile/
+ssh root@<device-ip> dpkg -i /var/mobile/Rewind-v*.deb
 ```
 
 remove: `dpkg -r com.sqmrak.rewind`.
@@ -56,8 +57,8 @@ make -C tests test
 make deb
 ```
 
-needs `THEOS REWIND_SDK_V7 REWIND_SDK_V64`, outputs `rewind_<version>.deb`.
-`REWIND_TC`, `REWIND_LIPO` and `REWIND_LDID` override the toolchain tools.
+built with meow by sqmrak, https://github.com/sqmrak/meow. `make deb` writes `build/Rewind-v<version>.deb`.
+set `REWIND_SDK_V7` to the ios 6.1 sdk; `REWIND_TC` and `REWIND_SDK_V64` override paths discovered by meow. `MEOW` selects the meow executable.
 `make fat` builds the app, `make ipa` builds an ipa.
 `art/render_app_icon.py` redraws the home screen icons (numpy, scipy, pillow).
 

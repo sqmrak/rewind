@@ -17,7 +17,7 @@
 - (void)rewindTrackCell:(id)cell didPressMenuForTrack:(RewindTrack *)track;
 @end
 
-@interface RewindArtistVC : UIViewController <UIScrollViewDelegate, UIAlertViewDelegate> {
+@interface RewindArtistVC : UIViewController <UIScrollViewDelegate> {
     NSString *_artistName;
     NSString *_artistID;
     NSString *_artworkURL;

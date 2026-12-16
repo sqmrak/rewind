@@ -40,6 +40,7 @@ CGFloat RW(CGFloat dp);
 BOOL RewindIsPad(void);
 /* ios 7 and later draw the status bar over the app; ios 11+ notched/dynamic
    island devices need the real safe area, not the fixed 20pt bar */
+UIEdgeInsets RewindSafeAreaInsetsForView(UIView *view);
 CGFloat RewindStatusBarInset(void);
 /* home indicator reserved strip on ios 11+ face id devices, 0 elsewhere */
 CGFloat RewindBottomSafeInset(void);

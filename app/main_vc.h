@@ -2,6 +2,7 @@
 #define REWIND_MAIN_VC_H
 
 #import <UIKit/UIKit.h>
+@class RewindSpinner;
 #import <QuartzCore/QuartzCore.h>
 
 @class RewindAPI;
@@ -13,7 +14,7 @@
 @class RewindIconButton;
 @class RewindMarqueeLabel;
 
-@interface MainVC : UIViewController <UIScrollViewDelegate, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate, UIAlertViewDelegate> {
+@interface MainVC : UIViewController <UIScrollViewDelegate, UITableViewDataSource, UITableViewDelegate, UITextFieldDelegate> {
     RewindAPI *_api;
     RewindPlayer *_player;
     UIView *_header;
@@ -31,7 +32,7 @@
     RewindMarqueeLabel *_miniTitle;
     UILabel *_miniArtist;
     RewindIconButton *_miniPlay;
-    UIActivityIndicatorView *_miniSpinner;
+    RewindSpinner *_miniSpinner;
     UIView *_miniProgress;
     NSMutableArray *_tabs;
     NSArray *_shelves;

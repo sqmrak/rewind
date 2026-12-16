@@ -37,3 +37,23 @@ int rewind_player_controls(double width, double small, double previous, double p
     }
     return 1;
 }
+
+rewind_player_horizontal_t rewind_player_horizontal(double width, double left, double right, double max_width) {
+    rewind_player_horizontal_t result = {0, 0};
+    if (!isfinite(width) || !isfinite(left) || !isfinite(right) || !isfinite(max_width) ||
+        width <= 0 || left < 0 || right < 0 || max_width <= 0 || left + right >= width) return result;
+    result.width = fmin(width - left - right, max_width);
+    result.x = left + (width - left - right - result.width) * 0.5;
+    return result;
+}
+
+rewind_lyrics_viewport_t rewind_lyrics_viewport(double height, double content_top, double actions_height,
+                                                double bottom, double margin, double gap) {
+    rewind_lyrics_viewport_t result = {0, 0};
+    if (!isfinite(height) || !isfinite(content_top) || !isfinite(actions_height) ||
+        !isfinite(bottom) || !isfinite(margin) || !isfinite(gap) || height <= 0 || content_top < 0 ||
+        actions_height < 0 || bottom < 0 || margin < 0 || gap < 0) return result;
+    result.actions_y = fmax(0, height - bottom - margin - actions_height);
+    result.scroll_height = fmax(0, result.actions_y - gap - content_top);
+    return result;
+}
