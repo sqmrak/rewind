@@ -256,6 +256,32 @@ int main(int argc, char **argv) {
         CHECK([[[RewindDownloadedTracks() objectAtIndex:0] videoID] isEqual:@"DlProb00001"]);
     CHECK(download(fragmented, @"DlProb00002") == nil);
     CHECK(RewindDownloadedTracks().count == 2);
+    NSUserDefaults *playlistDefaults = [NSUserDefaults standardUserDefaults];
+    id oldPlaylists = [[playlistDefaults objectForKey:RewindDownloadedPlaylistsKey] retain];
+    [playlistDefaults removeObjectForKey:RewindDownloadedPlaylistsKey];
+    RewindTrack *first = probe_stored_track(@"DlProb00001");
+    RewindTrack *second = probe_stored_track(@"DlProb00002");
+    NSArray *ordered = [NSArray arrayWithObjects:second, first, second, nil];
+    CHECK(RewindSaveDownloadedPlaylist(@"remote:a", @"First", ordered));
+    CHECK(RewindSaveDownloadedPlaylist(@"remote:b", @"Second", [NSArray arrayWithObject:first]));
+    NSArray *playlists = RewindDownloadedPlaylists();
+    CHECK(playlists.count == 2);
+    NSArray *storedTracks = RewindDownloadedPlaylistTracks([playlists objectAtIndex:0]);
+    CHECK(storedTracks.count == 3);
+    if (storedTracks.count == 3) {
+        CHECK([[[storedTracks objectAtIndex:0] videoID] isEqual:@"DlProb00002"]);
+        CHECK([[[storedTracks objectAtIndex:1] videoID] isEqual:@"DlProb00001"]);
+        CHECK([[[storedTracks objectAtIndex:2] videoID] isEqual:@"DlProb00002"]);
+    }
+    CHECK(RewindSaveDownloadedPlaylist(@"remote:a", @"Renamed", [NSArray arrayWithObject:first]));
+    playlists = RewindDownloadedPlaylists();
+    CHECK(playlists.count == 2 && RewindDownloadedPlaylistTracks([playlists objectAtIndex:0]).count == 1);
+    CHECK(!RewindSaveDownloadedPlaylist(@"", @"Invalid", ordered));
+    CHECK(!RewindSaveDownloadedPlaylist(@"empty", @"Empty", [NSArray array]));
+    if (oldPlaylists) [playlistDefaults setObject:oldPlaylists forKey:RewindDownloadedPlaylistsKey];
+    else [playlistDefaults removeObjectForKey:RewindDownloadedPlaylistsKey];
+    CHECK([playlistDefaults synchronize]);
+    [oldPlaylists release];
     NSURL *rebuiltURL = RewindDownloadedURLForTrack(@"DlProb00002");
     NSData *rebuilt = rebuiltURL ? [NSData dataWithContentsOfURL:rebuiltURL] : nil;
     const uint8_t *boxes = rebuilt.bytes;

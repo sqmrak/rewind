@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 REWIND_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-REWIND_TOOLCHAIN="${REWIND_TC:-${THEOS:?set THEOS}/toolchain/linux/iphone/bin}"
+REWIND_TOOLCHAIN="${REWIND_TC:?set REWIND_TC to the toolchain bin directory}"
 REWIND_PROBE_ARCH="${REWIND_DOWNLOAD_PROBE_ARCH:-armv7}"
 case "${REWIND_PROBE_ARCH}" in
     armv7)
@@ -20,10 +20,6 @@ REWIND_PROBE_CC="${REWIND_DOWNLOAD_PROBE_CC:-${REWIND_TOOLCHAIN}/clang}"
 command -v "${REWIND_PROBE_CC}" >/dev/null || { printf 'missing clang: %s\n' "${REWIND_PROBE_CC}" >&2; exit 2; }
 [[ -d "${REWIND_PROBE_SDK}/System/Library/Frameworks" ]] || { printf 'invalid SDK: %s\n' "${REWIND_PROBE_SDK}" >&2; exit 2; }
 REWIND_PROBE_OUTPUT="${REWIND_DOWNLOAD_PROBE_OUTPUT:-/tmp/RewindDownloadProbe}"
-REWIND_PROBE_OPTIONAL=()
-if [[ -d "${REWIND_PROBE_SDK}/System/Library/Frameworks/AVFAudio.framework" ]]; then
-    REWIND_PROBE_OPTIONAL=(-weak_framework AVFAudio)
-fi
 cd "${REWIND_ROOT}"
 "${REWIND_PROBE_CC}" -target "${REWIND_PROBE_TARGET}" -B "${REWIND_TOOLCHAIN}" \
     -arch "${REWIND_PROBE_ARCH}" -miphoneos-version-min="${REWIND_PROBE_MIN}" -isysroot "${REWIND_PROBE_SDK}" \
@@ -34,7 +30,7 @@ cd "${REWIND_ROOT}"
     core/rewind_model.c core/rewind_audio.c core/rewind_fmp4.c \
     core/rewind_sabr.c core/rewind_ump.c core/rewind_playback.c \
     -framework Foundation -framework UIKit -framework CFNetwork \
-    -framework AVFoundation -framework CoreMedia "${REWIND_PROBE_OPTIONAL[@]}" \
+    -framework AVFoundation -framework CoreMedia \
     -framework MediaPlayer -framework ImageIO -framework CoreGraphics -framework QuartzCore \
     -o "${REWIND_PROBE_OUTPUT}"
 printf 'unsigned probe: %s\n' "${REWIND_PROBE_OUTPUT}"

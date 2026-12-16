@@ -111,6 +111,58 @@ NSArray *RewindDownloadedTracks(void) {
     return tracks;
 }
 
+static NSString * const RewindDownloadedPlaylistsKey = @"rewind.downloaded.playlists";
+
+NSArray *RewindDownloadedPlaylists(void) {
+    id stored = [[NSUserDefaults standardUserDefaults] objectForKey:RewindDownloadedPlaylistsKey];
+    if (![stored isKindOfClass:[NSArray class]]) return [NSArray array];
+    NSMutableArray *valid = [NSMutableArray array];
+    for (id entry in stored) {
+        if (![entry isKindOfClass:[NSDictionary class]]) continue;
+        id identifier = [entry objectForKey:@"id"], name = [entry objectForKey:@"name"], ids = [entry objectForKey:@"tracks"];
+        if (![identifier isKindOfClass:[NSString class]] || ![identifier length] || [identifier length] > 4096 ||
+            ![name isKindOfClass:[NSString class]] || ![name length] || [name length] > 4096 ||
+            ![ids isKindOfClass:[NSArray class]] || [ids count] > 500) continue;
+        [valid addObject:entry];
+        if (valid.count == 500) break;
+    }
+    return valid;
+}
+
+NSArray *RewindDownloadedPlaylistTracks(NSDictionary *playlist) {
+    NSMutableDictionary *byID = [NSMutableDictionary dictionary];
+    for (RewindTrack *track in RewindDownloadedTracks()) [byID setObject:track forKey:track.videoID];
+    NSMutableArray *tracks = [NSMutableArray array];
+    for (id identifier in [playlist objectForKey:@"tracks"]) {
+        if (![identifier isKindOfClass:[NSString class]]) continue;
+        RewindTrack *track = [byID objectForKey:identifier];
+        if (track) [tracks addObject:track];
+    }
+    return tracks;
+}
+
+BOOL RewindSaveDownloadedPlaylist(NSString *identifier, NSString *name, NSArray *tracks) {
+    if (!identifier.length || identifier.length > 4096 || !name.length || name.length > 4096 || tracks.count > 500) return NO;
+    NSMutableArray *ids = [NSMutableArray array];
+    for (RewindTrack *track in tracks)
+        if ([track isKindOfClass:[RewindTrack class]] && RewindDownloadedURLForTrack(track.videoID))
+            [ids addObject:track.videoID];
+    if (!ids.count) return NO;
+    NSMutableArray *playlists = [NSMutableArray arrayWithArray:RewindDownloadedPlaylists()];
+    NSUInteger index = NSNotFound;
+    for (NSUInteger i = 0; i < playlists.count; ++i)
+        if ([[[playlists objectAtIndex:i] objectForKey:@"id"] isEqualToString:identifier]) { index = i; break; }
+    if (index == NSNotFound && playlists.count >= 500) return NO;
+    NSDictionary *entry = [NSDictionary dictionaryWithObjectsAndKeys:identifier, @"id", name, @"name", ids, @"tracks", nil];
+    if (index == NSNotFound) [playlists addObject:entry]; else [playlists replaceObjectAtIndex:index withObject:entry];
+    NSUserDefaults *defaults = [NSUserDefaults standardUserDefaults];
+    [defaults setObject:playlists forKey:RewindDownloadedPlaylistsKey];
+    if (![defaults synchronize]) return NO;
+    [[NSNotificationCenter defaultCenter] postNotificationName:RewindDownloadsDidChangeNotification object:nil
+        userInfo:[NSDictionary dictionaryWithObject:[ids objectAtIndex:0] forKey:@"videoID"]];
+    return YES;
+}
+
 static void RewindDownloadComplete(NSString *videoID, NSError *error, void (^completion)(NSError *)) {
     @synchronized(RewindDownloadActive()) { [RewindDownloadActive() removeObject:videoID]; }
     if (error) RewindDebugLog(@"download %@: %@", videoID, error);
@@ -287,10 +339,15 @@ static BOOL RewindDownloadReserve(NSString *videoID, void (^completion)(NSError 
     NSError *readerError = nil;
     AVAssetReader *reader = [[[AVAssetReader alloc] initWithAsset:asset error:&readerError] autorelease];
     /* compressed passthrough does not detect corrupt AAC packets */
+    NSString *formatKey = RewindFrameworkString("AVFormatIDKey"), *depthKey = RewindFrameworkString("AVLinearPCMBitDepthKey");
+    NSString *floatKey = RewindFrameworkString("AVLinearPCMIsFloatKey"), *bigEndianKey = RewindFrameworkString("AVLinearPCMIsBigEndianKey");
+    if (!formatKey || !depthKey || !floatKey || !bigEndianKey) {
+        RewindDownloadRemove(converted);
+        return RewindDownloadError(10, @"The system cannot decode audio to check the download");
+    }
     NSDictionary *settings = [NSDictionary dictionaryWithObjectsAndKeys:
-        [NSNumber numberWithUnsignedInt:kAudioFormatLinearPCM], AVFormatIDKey,
-        @16, AVLinearPCMBitDepthKey, @NO, AVLinearPCMIsFloatKey,
-        @NO, AVLinearPCMIsBigEndianKey, nil];
+        [NSNumber numberWithUnsignedInt:kAudioFormatLinearPCM], formatKey,
+        @16, depthKey, @NO, floatKey, @NO, bigEndianKey, nil];
     AVAssetReaderTrackOutput *trackOutput = [[[AVAssetReaderTrackOutput alloc]
         initWithTrack:audioTrack outputSettings:settings] autorelease];
     BOOL readable = reader && trackOutput && [reader canAddOutput:trackOutput];
