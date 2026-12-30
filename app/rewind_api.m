@@ -2742,37 +2742,54 @@ static int RewindCanTryAudioServer(long code) {
     return code == RewindErrorVerification || code == RewindErrorNoAudioSource || code == RewindErrorAudioDenied;
 }
 
+static void RewindTryAndroidPlayback(NSString *videoID, NSString *apiKey, NSSet *excluded,
+                                     RewindAudioRequest *audioRequest, RewindAudioCompletion completion) {
+    NSString *androidAgent = [[RewindPlayerContext(RewindAndroidClientName, RewindAndroidClientVersion)
+                               objectForKey:@"client"] objectForKey:@"userAgent"];
+    NSString *sabrAgent = [[RewindPlayerContext(RewindIOSClientName, RewindIOSSABRClientVersion)
+                            objectForKey:@"client"] objectForKey:@"userAgent"];
+    RewindAudioURLWithPlayerClient(videoID, apiKey, RewindAndroidClientName, RewindAndroidClientVersion, @"3",
+                                  androidAgent, YES, excluded, audioRequest,
+                                  ^(NSURL *url, NSError *error) {
+        if (audioRequest.cancelled) return;
+        if (url) {
+            completion(url, nil);
+            return;
+        }
+        RewindAudioCompletion trySABR = ^(NSURL *file, NSError *failure) {
+            if (audioRequest.cancelled) return;
+            if (file) {
+                completion(file, nil);
+                return;
+            }
+            RewindDebugLog(@"audio failed for %@, trying sabr: %@", videoID, failure);
+            RewindAudioURLWithPlayerClient(videoID, apiKey, RewindIOSClientName, RewindIOSSABRClientVersion, @"5",
+                                          sabrAgent, YES, excluded, audioRequest, completion);
+        };
+        if ([error.domain isEqualToString:RewindErrorDomain] &&
+            RewindCanTryAudioServer(error.code))
+            RewindAudioURLWithPublicServer(videoID, YES, excluded, audioRequest, trySABR);
+        else trySABR(nil, error);
+    });
+}
+
 /* prefer a complete file, SABR can stop after the first minute */
 static void RewindResolveAudio(NSString *videoID, NSString *apiKey, BOOL stream, NSSet *excluded,
                                RewindAudioRequest *audioRequest, RewindAudioCompletion completion) {
     if (audioRequest.cancelled) return;
     if (stream) {
-        NSString *androidAgent = [[RewindPlayerContext(RewindAndroidClientName, RewindAndroidClientVersion)
-                                   objectForKey:@"client"] objectForKey:@"userAgent"];
-        NSString *sabrAgent = [[RewindPlayerContext(RewindIOSClientName, RewindIOSSABRClientVersion)
-                                objectForKey:@"client"] objectForKey:@"userAgent"];
-        RewindAudioURLWithPlayerClient(videoID, apiKey, RewindAndroidClientName, RewindAndroidClientVersion, @"3",
-                                      androidAgent, stream, excluded, audioRequest,
-                                      ^(NSURL *url, NSError *error) {
+        /* android can list aac formats without urls while ios still serves the full file */
+        NSString *agent = [[RewindPlayerContext(RewindIOSClientName, RewindIOSClientVersion)
+                            objectForKey:@"client"] objectForKey:@"userAgent"];
+        RewindAudioURLWithPlayerClient(videoID, apiKey, RewindIOSClientName, RewindIOSClientVersion, @"5",
+                                       agent, YES, excluded, audioRequest, ^(NSURL *url, NSError *error) {
             if (audioRequest.cancelled) return;
             if (url) {
                 completion(url, nil);
                 return;
             }
-            RewindAudioCompletion trySABR = ^(NSURL *file, NSError *failure) {
-                if (audioRequest.cancelled) return;
-                if (file) {
-                    completion(file, nil);
-                    return;
-                }
-                RewindDebugLog(@"audio failed for %@, trying sabr: %@", videoID, failure);
-                RewindAudioURLWithPlayerClient(videoID, apiKey, RewindIOSClientName, RewindIOSSABRClientVersion, @"5",
-                                              sabrAgent, YES, excluded, audioRequest, completion);
-            };
-            if ([error.domain isEqualToString:RewindErrorDomain] &&
-                RewindCanTryAudioServer(error.code))
-                RewindAudioURLWithPublicServer(videoID, YES, excluded, audioRequest, trySABR);
-            else trySABR(nil, error);
+            RewindDebugLog(@"ios audio failed for %@, trying android: %@", videoID, error);
+            RewindTryAndroidPlayback(videoID, apiKey, excluded, audioRequest, completion);
         });
         return;
     }
