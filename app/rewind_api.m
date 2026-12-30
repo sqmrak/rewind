@@ -130,6 +130,7 @@ NSString *RewindFriendlyError(NSError *error) {
     if ([domain isEqualToString:@"RewindStream"])
         return error.code == 7 ? RewindL(@"err_audio_denied") : RewindL(@"err_playback");
     if ([domain isEqualToString:RewindErrorDomain]) {
+        if (error.code == RewindErrorNoAudioSource) return RewindL(@"err_unavailable");
         if (error.code == RewindErrorAudioDenied) return RewindL(@"err_audio_denied");
         if (error.code == RewindErrorVerification) return RewindL(@"err_youtube_verify");
         if (error.code == RewindErrorLogin) return RewindL(@"err_youtube_login");
