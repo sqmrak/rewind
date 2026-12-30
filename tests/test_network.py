@@ -64,6 +64,17 @@ def retry_tests(directory):
     print('production retry predicate checks passed')
 
 
+def playback_tests():
+    # android can list aac formats without urls while ios still serves the file
+    resolve = function('RewindResolveAudio').split('NSMutableArray *names')[0]
+    assert 'RewindIOSClientVersion' in resolve
+    assert resolve.index('RewindIOSClientVersion') < resolve.index('RewindTryAndroidPlayback(')
+    assert 'if (audioRequest.cancelled) return;' in resolve.split('^(NSURL *url')[1]
+    android = function('RewindTryAndroidPlayback')
+    assert 'RewindAndroidClientVersion' in android
+    assert 'RewindIOSSABRClientVersion' in android
+
+
 def parser_tests(directory):
     names = ['RewindString', 'RewindCleanText', 'RewindText', 'RewindFindValueForKey',
              'RewindCollectValuesForKey', 'RewindDict', 'RewindArray',
@@ -98,4 +109,5 @@ def parser_tests(directory):
 with tempfile.TemporaryDirectory(prefix='rewind-network-') as temporary:
     directory = Path(temporary)
     retry_tests(directory)
+    playback_tests()
     parser_tests(directory)
