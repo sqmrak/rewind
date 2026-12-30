@@ -60,7 +60,7 @@ def player(video, name):
         raise RuntimeError("player HTTP " + str(status))
     root = json.loads(data)
     if root.get("playabilityStatus", {}).get("status") != "OK":
-        raise RuntimeError(str(root.get("playabilityStatus")))
+        raise RuntimeError(root.get("playabilityStatus", {}).get("status") or "missing player status")
     return root, ua
 
 
@@ -121,7 +121,7 @@ def hls(core, url, ua):
 
 
 def check_video(core, video, full, directory, server, local):
-    names = ["INVIDIOUS"] if server else ["ANDROID", "IOS"]
+    names = ["INVIDIOUS"] if server else ["IOS", "ANDROID"]
     for name in names:
         try:
             root, ua = public_player(core, video, server, local) if name == "INVIDIOUS" else player(video, name)
